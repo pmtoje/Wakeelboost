@@ -29,6 +29,9 @@ DRAFT ──submit──▶ BUSINESS_ENDORSEMENT ──endorse──▶ FIRST_CR
                                                                                                              ▼
 OFFER_PREPARATION (initiator: generate offer, upload signed offer, KYC, pre-disbursement, GSI, signed insurance)
    ──submit pack──▶ CO3_PACK_REVIEW (Credit Officer 3, any route; uploads insurance evidence; may return pack)
+   ↺ pack return: goes back to the case's original first reviewer, then original second reviewer (fresh
+     credit review; Unit/Divisional Head are not repeated), then to CO3 (pack already submitted) or to
+     OFFER_PREPARATION (pack to be re-prepared) before returning to CO3
    ──forward──▶ DISBURSEMENT_CHECK (DO1: "Logged CRMS" + Okay) ──send for correction──▶ DISBURSEMENT_CORRECTION (CO3) ──resubmit──▶ same DO1
    ──okay──▶ DISBURSEMENT_BOOKING (DO2: amount, date, ref, schedule → Disbursed; status BOOKED; CO3 + initiator notified)
    ──▶ COMPLETION (CO3: Complete Process → customer file emailed to the initiator, cc Unit Head + both credit reviewers; initiator forwards to Legal + Shariah)
@@ -47,6 +50,7 @@ Any approval stage ──reject (reason)──▶ REJECTED (initiator notified)
 | INITIATOR_CORRECTION | Initiator | Resubmit | — |
 | OFFER_PREPARATION | Initiator | Submit pack | — |
 | CO3_PACK_REVIEW | Credit Officer 3 | Forward, Return | Return |
+| FIRST/SECOND_CREDIT_REVIEW (after a pack return) | The case's original first and second reviewers | Approve/Proceed, Reject, Return | Reject, Return |
 | DISBURSEMENT_CHECK | DO1 | Okay (CRMS gate), Send for Correction | Send for Correction |
 | DISBURSEMENT_CORRECTION | CO3 | Resubmit (to same DO1) | — |
 | DISBURSEMENT_BOOKING | DO2 | Disbursed | — |

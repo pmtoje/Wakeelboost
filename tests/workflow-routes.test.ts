@@ -4,7 +4,7 @@ import { NAIRA } from "@/server/money";
 import { actionQueue, getCase, processedRequests } from "@/server/domain/views";
 import { adminAssignTask, grantRole, revokeRole, eligibleForTask } from "@/server/domain/admin";
 import { performTaskAction } from "@/server/domain/workflow";
-import { act, appRow, approveFirstReview, createSubmittedCase, ctxFor, driveToClosed, driveToOffer, openTaskOf } from "@/server/demo/scenario";
+import { act, appRow, approveFirstReview, createSubmittedCase, ctxFor, driveToClosed, driveToOffer, openTaskOf, preparePack } from "@/server/demo/scenario";
 import { key, resetDb, staffId } from "./helpers";
 
 beforeEach(async () => {
@@ -262,6 +262,69 @@ describe("random assignment eligibility and separation of duties", () => {
     expect(t.assignee_id).toBeNull();
     const q = await actionQueue(db, await staffId("rbe.lagos@altbank.ng"), {});
     expect(q.total).toBe(0);
+  });
+});
+
+describe("offer pack returned by Credit Officer 3", () => {
+  it("returns to the original first and second credit reviewers before going back to CO3", async () => {
+    const id = await createSubmittedCase({ initiator: "RM", amountKobo: NAIRA(5_000_000) });
+    await driveToOffer(id);
+    await preparePack(id);
+    await act(id, "SUBMIT_PACK");
+    const atCo3 = await openTaskOf(id);
+    expect(atCo3.stage).toBe("CO3_PACK_REVIEW");
+    expect(atCo3.email).toBe("co3@altbank.ng");
+    const original = await appRow(id);
+
+    await act(id, "RETURN", { reason: "CAC status is inactive; updated CAC required" });
+    let t = await openTaskOf(id);
+    expect(t.stage).toBe("FIRST_CREDIT_REVIEW");
+    expect(t.assignee_id).toBe(original.first_reviewer_id);
+
+    // The original reviewers re-approve the pack from the existing reports and assessment.
+    await act(id, "APPROVE", { invoiceLogged: true, invoiceDialogConfirmed: true });
+    t = await openTaskOf(id);
+    expect(t.stage).toBe("SECOND_CREDIT_REVIEW");
+    expect(t.assignee_id).toBe(original.second_reviewer_id);
+
+    await act(id, "APPROVE");
+    t = await openTaskOf(id);
+    expect(t.stage).toBe("OFFER_PREPARATION");
+    expect(t.email).toBe("rm.ade@altbank.ng");
+
+    // Re-prepared and resubmitted: now it returns to Credit Officer 3.
+    await act(id, "SUBMIT_PACK");
+    expect((await openTaskOf(id)).stage).toBe("CO3_PACK_REVIEW");
+    expect((await openTaskOf(id)).email).toBe("co3@altbank.ng");
+  });
+
+  it("a pack already returned to the initiator re-routes through the original reviewers and back to CO3", async () => {
+    const id = await createSubmittedCase({ initiator: "RM", amountKobo: NAIRA(5_000_000) });
+    await driveToOffer(id);
+    await preparePack(id);
+    const app = await appRow(id);
+    const co3 = await staffId("co3@altbank.ng");
+    // Simulate a pack return recorded before the routing change: an open CO3 correction and the
+    // initiator holding OFFER_PREPARATION.
+    const corr = (
+      await db.query(
+        `INSERT INTO corrections (application_id, from_stage, from_assignee_id, from_role, to_stage, reason, requested_by, baseline_version_id, baseline_reports, created_at)
+         VALUES ($1,'CO3_PACK_REVIEW',$2,'CREDIT_OFFICER_3','OFFER_PREPARATION','CAC status is inactive',$2,$3,'[]'::jsonb,now()) RETURNING id`,
+        [id, co3, app.current_version_id],
+      )
+    ).rows[0];
+    await db.query("UPDATE applications SET active_correction_id = $2 WHERE id = $1", [id, corr.id]);
+    expect((await openTaskOf(id)).stage).toBe("OFFER_PREPARATION");
+
+    await act(id, "SUBMIT_PACK");
+    expect((await openTaskOf(id)).stage).toBe("FIRST_CREDIT_REVIEW");
+    expect((await openTaskOf(id)).assignee_id).toBe(app.first_reviewer_id);
+    await act(id, "APPROVE", { invoiceLogged: true, invoiceDialogConfirmed: true });
+    expect((await openTaskOf(id)).stage).toBe("SECOND_CREDIT_REVIEW");
+    expect((await openTaskOf(id)).assignee_id).toBe(app.second_reviewer_id);
+    await act(id, "APPROVE");
+    expect((await openTaskOf(id)).stage).toBe("CO3_PACK_REVIEW");
+    expect((await openTaskOf(id)).email).toBe("co3@altbank.ng");
   });
 });
 

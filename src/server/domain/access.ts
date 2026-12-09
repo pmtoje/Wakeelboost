@@ -32,11 +32,11 @@ export async function holdsRole(q: Db, staffId: string, role: string): Promise<b
  *     disbursement officers), while they still hold the role of that task - handoffs keep access,
  *     but removing the role removes it (security review M6);
  *   - a member of an approved Legal / Shariah Compliance closure group whose group received the
- *     case's closure pack (requires the LEGAL_REVIEWER / SHARIAH_REVIEWER role).
- * Admin status alone does not grant case or document access.
+ *     case's closure pack (requires the LEGAL_REVIEWER / SHARIAH_REVIEWER role);
+ *   - a Super Admin, who may open any case and every retained document for oversight and support.
  */
 export async function caseAccess(q: Db, staffId: string, appId: string): Promise<CaseAccess> {
-  const r = await q.query<{ initiator: boolean; assigned: boolean; legal: boolean; shariah: boolean }>(
+  const r = await q.query<{ initiator: boolean; assigned: boolean; legal: boolean; shariah: boolean; admin: boolean }>(
     `SELECT
        EXISTS (SELECT 1 FROM applications a JOIN role_assignments ra ON ra.staff_id = a.initiator_id AND ra.role = a.initiator_role AND ra.active
                 WHERE a.id = $2 AND a.initiator_id = $1) AS initiator,
@@ -49,7 +49,9 @@ export async function caseAccess(q: Db, staffId: string, appId: string): Promise
        EXISTS (SELECT 1 FROM closure_events c JOIN role_assignments ra ON ra.staff_id = $1 AND ra.active AND ra.role = 'SHARIAH_REVIEWER'
                 JOIN staff s ON s.id = $1 AND s.status = 'ACTIVE'
                 JOIN recipient_group_members m ON m.group_code = 'SHARIAH' AND m.email = s.email
-                WHERE c.application_id = $2 AND 'SHARIAH' = ANY(c.groups)) AS shariah`,
+                WHERE c.application_id = $2 AND 'SHARIAH' = ANY(c.groups)) AS shariah,
+       EXISTS (SELECT 1 FROM role_assignments ra JOIN staff s ON s.id = ra.staff_id
+                WHERE ra.staff_id = $1 AND ra.role = 'SUPER_ADMIN' AND ra.active AND s.status = 'ACTIVE') AS admin`,
     [staffId, appId],
   );
   const row = r.rows[0];
@@ -60,5 +62,6 @@ export async function caseAccess(q: Db, staffId: string, appId: string): Promise
   if (row.assigned) capacities.push("CASE_OFFICER");
   if (row.legal) capacities.push("LEGAL_RECIPIENT");
   if (row.shariah) capacities.push("SHARIAH_RECIPIENT");
+  if (row.admin) capacities.push("SUPER_ADMIN");
   return { canView: capacities.length > 0, capacities };
 }

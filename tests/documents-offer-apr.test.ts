@@ -39,11 +39,13 @@ describe("shared case documents", () => {
     // ...but the bureau credit report is need-to-know: initiator and credit officers only, not the endorser
     for (const email of ["rm.ade@altbank.ng", "co1@altbank.ng"]) expect((await readDocumentForActor(await ctxFor(email), report.id, "download")).data.subarray(0, 5).toString()).toBe("%PDF-");
     await expect(readDocumentForActor(await ctxFor("rbe.lagos@altbank.ng"), report.id, "download")).rejects.toThrow(/credit information/);
-    // An officer never assigned to the case cannot - not even the Super Admin.
-    for (const email of ["do1@altbank.ng", "superadmin@altbank.ng", "rbe.abuja@altbank.ng"]) {
+    // An officer never assigned to the case cannot read its documents.
+    for (const email of ["do1@altbank.ng", "rbe.abuja@altbank.ng"]) {
       await expect(readDocumentForActor(await ctxFor(email), report.id, "download")).rejects.toThrow(/do not have access/);
     }
-    expect((await audits("DOCUMENT_DOWNLOAD")).filter((a) => a.outcome === "DENIED")).toHaveLength(4); // 3 outsiders + the endorser on the credit report
+    // The Super Admin may open every retained document for oversight and support, even when not assigned.
+    expect((await readDocumentForActor(await ctxFor("superadmin@altbank.ng"), report.id, "download")).data.subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await audits("DOCUMENT_DOWNLOAD")).filter((a) => a.outcome === "DENIED")).toHaveLength(3); // 2 outsiders + the endorser on the credit report
     expect((await audits("DOCUMENT_VIEW")).filter((a) => a.outcome === "SUCCESS").length).toBeGreaterThanOrEqual(3);
   });
 

@@ -809,7 +809,7 @@ async function ActionPanel({ c, task, data, doneHref }: { c: Case; task: NonNull
   const isDo2 = stage === "DISBURSEMENT_BOOKING";
 
   const body: React.ReactNode[] = [];
-  if (openCorrection && ["CREDIT_CORRECTION", "INITIATOR_CORRECTION", "DISBURSEMENT_CORRECTION", "OFFER_PREPARATION"].includes(stage)) {
+  if (openCorrection && ["CREDIT_CORRECTION", "INITIATOR_CORRECTION", "DISBURSEMENT_CORRECTION", "OFFER_PREPARATION", "FIRST_CREDIT_REVIEW", "SECOND_CREDIT_REVIEW"].includes(stage)) {
     body.push(
       <div key="corr" className="alert alert-warn">
         <AlertTriangle className="icon" aria-hidden="true" />

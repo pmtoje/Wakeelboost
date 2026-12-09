@@ -218,14 +218,23 @@ describe("rejection and correction routing", () => {
     expect((await openTaskOf(id)).email).toBe("mo.lead@altbank.ng");
   });
 
-  it("CO3 can return the offer pack to the initiator", async () => {
+  it("CO3 pack return goes to the original credit reviewers before returning to CO3", async () => {
     const id = await createSubmittedCase({ initiator: "RM", amountKobo: NAIRA(1_000) });
     await driveToOffer(id);
     await preparePack(id);
     await act(id, "SUBMIT_PACK");
+    const original = await appRow(id);
     await act(id, "RETURN", { reason: "KYC expired" });
-    const t = await openTaskOf(id);
-    expect(t.stage).toBe("OFFER_PREPARATION");
+    let t = await openTaskOf(id);
+    expect(t.stage).toBe("FIRST_CREDIT_REVIEW");
+    expect(t.assignee_id).toBe(original.first_reviewer_id);
+    await act(id, "APPROVE", { invoiceLogged: true, invoiceDialogConfirmed: true });
+    t = await openTaskOf(id);
+    expect(t.stage).toBe("SECOND_CREDIT_REVIEW");
+    expect(t.assignee_id).toBe(original.second_reviewer_id);
+    await act(id, "APPROVE");
+    // The pack was already prepared; after re-approval the initiator re-submits it to CO3.
+    expect((await openTaskOf(id)).stage).toBe("OFFER_PREPARATION");
     await act(id, "SUBMIT_PACK");
     expect((await openTaskOf(id)).stage).toBe("CO3_PACK_REVIEW");
   });

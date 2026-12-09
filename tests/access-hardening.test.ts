@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 import { NAIRA } from "@/server/money";
 import { caseAccess } from "@/server/domain/access";
 import { canSeeCreditDetail } from "@/server/domain/credit-check";
+import { readDocumentForActor } from "@/server/domain/documents";
 import { bookedRequests, getCase, processedRequests, revealIdentifiers } from "@/server/domain/views";
 import { createDraft, saveDraft, submitApplication } from "@/server/domain/workflow";
 import { revokeRole } from "@/server/domain/admin";
@@ -25,6 +26,19 @@ describe("access control hardening (security review M5, M6)", () => {
     await revokeRole(await ctxFor("superadmin@altbank.ng"), { staffId: co1, role: "CREDIT_OFFICER_1" });
     expect((await caseAccess(db, co1, id)).canView).toBe(false);
     expect(await canSeeCreditDetail(db, co1, id)).toBe(false);
+  });
+
+  it("a Super Admin can open any case and every document on it, even when not assigned", async () => {
+    const id = await createSubmittedCase({ initiator: "RM", amountKobo: NAIRA(1_000_000) });
+    const adminId = await staffId("superadmin@altbank.ng");
+    const access = await caseAccess(db, adminId, id);
+    expect(access.canView).toBe(true);
+    expect(access.capacities).toContain("SUPER_ADMIN");
+    const c = await getCase(await ctxFor("superadmin@altbank.ng"), id);
+    expect(c.documents.length).toBeGreaterThan(0);
+    const doc = c.documents[0];
+    const read = await readDocumentForActor(await ctxFor("superadmin@altbank.ng"), doc.id, "view");
+    expect(read.doc.id).toBe(doc.id);
   });
 
   it("the initiator loses access when their initiator role is removed", async () => {

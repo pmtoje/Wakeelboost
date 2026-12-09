@@ -747,14 +747,39 @@ async function dispatch(tx: Tx, ctx: Ctx, app: AppRow, task: TaskRow, input: Tas
       const assessment = await latestAssessment(tx, app.id);
       await recordDecision(tx, ctx, app, task, a, reason, assessment?.id ?? null);
       await completeTask(tx, ctx, task, a);
-      const next: Stage = task.stage === "SECOND_CREDIT_REVIEW" ? "UNIT_HEAD_REVIEW" : task.stage === "UNIT_HEAD_REVIEW" ? "DIVISIONAL_HEAD_REVIEW" : "OFFER_PREPARATION";
-      const chosen = await chooseAssignee(tx, app, next, {});
+      // When an offer pack was returned by CO3, the original first and second reviewers re-approve
+      // it. After the second review it goes back to CO3 (pack already prepared) or to the initiator
+      // to re-prepare, as recorded on the open correction; Unit/Divisional Head are not repeated.
+      const rereview = task.stage === "SECOND_CREDIT_REVIEW" ? await openPackRereview(tx, app) : null;
+      const next: Stage = rereview
+        ? rereview.to_stage === "CO3_PACK_REVIEW"
+          ? "CO3_PACK_REVIEW"
+          : "OFFER_PREPARATION"
+        : task.stage === "SECOND_CREDIT_REVIEW"
+          ? "UNIT_HEAD_REVIEW"
+          : task.stage === "UNIT_HEAD_REVIEW"
+            ? "DIVISIONAL_HEAD_REVIEW"
+            : "OFFER_PREPARATION";
+      let chosen: Chosen;
+      if (next === "CO3_PACK_REVIEW") {
+        chosen = await chooseAssignee(tx, app, "CO3_PACK_REVIEW", { preferred: app.pack_co3_id });
+        app.pack_co3_id = chosen.staffId;
+      } else {
+        chosen = await chooseAssignee(tx, app, next, {});
+      }
+      if (rereview) {
+        await resolveCorrection(tx, ctx, rereview.id, "RESUBMITTED");
+        app.active_correction_id = rereview.parent_id;
+      }
       await moveTo(tx, ctx, app, next, chosen);
       if (next === "OFFER_PREPARATION") {
         // Approvals are complete: the Murabaha offer letter is generated automatically (after commit).
         await requestOfferLetter(tx, ctx, app.id, "DIVISIONAL_HEAD_APPROVAL");
-        return "Approved. The Murabaha offer letter is being generated and the initiator has been assigned to prepare the signed offer pack.";
+        return rereview
+          ? "Approved. Returned to the initiator to re-prepare the signed offer pack."
+          : "Approved. The Murabaha offer letter is being generated and the initiator has been assigned to prepare the signed offer pack.";
       }
+      if (next === "CO3_PACK_REVIEW") return "Approved. Returned to Credit Officer 3 for pack review.";
       return `Approved. Sent to ${STAGE_LABELS[next]}.`;
     }
     case "CREDIT_CORRECTION": {
@@ -790,6 +815,17 @@ async function dispatch(tx: Tx, ctx: Ctx, app: AppRow, task: TaskRow, input: Tas
       if (missing.length) throw gate(`The offer pack is incomplete. Missing: ${missing.map((m) => m.replace(/_/g, " ").toLowerCase()).join(", ")}.`);
       await recordDecision(tx, ctx, app, task, a, reason);
       await completeTask(tx, ctx, task, a);
+      // A pack that was returned by Credit Officer 3 goes back through the original credit
+      // reviewers rather than straight to CO3. The correction is resolved when the second reviewer
+      // approves, and to_stage records where the case goes afterwards.
+      const rereview = await openPackRereview(tx, app);
+      if (rereview) {
+        await tx.query("UPDATE corrections SET to_stage = 'CO3_PACK_REVIEW' WHERE id = $1", [rereview.id]);
+        const chosen = await chooseAssignee(tx, app, "FIRST_CREDIT_REVIEW", { preferred: app.first_reviewer_id, requirePreferred: true });
+        app.first_reviewer_id = chosen.staffId;
+        await moveTo(tx, ctx, app, "FIRST_CREDIT_REVIEW", chosen, "Resubmitted after a Credit Officer 3 pack return: fresh credit review");
+        return "Pack resubmitted. Sent to the original credit reviewers before returning to Credit Officer 3.";
+      }
       if (app.active_correction_id) {
         await resolveCorrection(tx, ctx, app.active_correction_id, "RESUBMITTED");
         app.active_correction_id = null;
@@ -802,12 +838,16 @@ async function dispatch(tx: Tx, ctx: Ctx, app: AppRow, task: TaskRow, input: Tas
     }
     case "CO3_PACK_REVIEW": {
       if (a === "RETURN") {
+        // A returned pack goes back to the people who worked the case initially: the original first
+        // credit reviewer, then the original second reviewer, before it is re-prepared. The open
+        // correction records the return so the same path is taken if it is re-prepared first.
         await createCorrection(tx, ctx, app, task, "OFFER_PREPARATION", reason!, null);
         await recordDecision(tx, ctx, app, task, a, reason);
         await completeTask(tx, ctx, task, a);
-        const chosen = await chooseAssignee(tx, app, "OFFER_PREPARATION");
-        await moveTo(tx, ctx, app, "OFFER_PREPARATION", chosen, reason ?? undefined);
-        return "Pack returned to the initiator for correction.";
+        const chosen = await chooseAssignee(tx, app, "FIRST_CREDIT_REVIEW", { preferred: app.first_reviewer_id, requirePreferred: true });
+        app.first_reviewer_id = chosen.staffId;
+        await moveTo(tx, ctx, app, "FIRST_CREDIT_REVIEW", chosen, `Offer pack returned by Credit Officer 3: ${reason}`);
+        return "Pack returned to the original credit reviewers for fresh credit review.";
       }
       const evidence = (await currentCleanDocuments(tx, app.id)).filter((d) => d.category === "INSURANCE_EVIDENCE" && d.uploaded_role === "CREDIT_OFFICER_3");
       if (!evidence.length) throw gate("Upload separate evidence of insurance before forwarding the pack.");
@@ -972,6 +1012,21 @@ async function createCorrection(tx: Tx, ctx: Ctx, app: AppRow, task: TaskRow, to
   app.active_correction_id = r.rows[0].id;
   await audit(tx, ctx, { action: "CORRECTION_REQUESTED", applicationId: app.id, stage: task.stage, reason, details: { correctionId: r.rows[0].id, toStage } });
   return r.rows[0].id;
+}
+
+/**
+ * The open correction raised when Credit Officer 3 returned the offer pack, if any. Its presence
+ * marks that the case is on the return-to-original-reviewers path.
+ */
+async function openPackRereview(tx: Tx, app: AppRow): Promise<{ id: string; parent_id: string | null; to_stage: Stage } | null> {
+  return (
+    await tx.query<{ id: string; parent_id: string | null; to_stage: Stage }>(
+      `SELECT id, parent_id, to_stage FROM corrections
+        WHERE application_id = $1 AND from_stage = 'CO3_PACK_REVIEW' AND resolved_at IS NULL
+        ORDER BY seq DESC LIMIT 1`,
+      [app.id],
+    )
+  ).rows[0] ?? null;
 }
 
 async function activeCorrection(tx: Tx, app: AppRow, toStage: Stage): Promise<CorrectionRow> {
