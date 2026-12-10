@@ -1,4 +1,4 @@
-import { Eye, BookUser, Percent, BarChart3, BookCheck, ClipboardCheck, ClipboardList, FilePlus2, FileText, History, Inbox, LayoutGrid, Mail, Route, ShieldCheck, Users, UsersRound, CalendarClock } from "lucide-react";
+import { Activity, Eye, BookUser, Percent, BarChart3, BookCheck, ClipboardCheck, ClipboardList, FilePlus2, FileText, History, Inbox, LayoutGrid, Mail, Route, ShieldCheck, Users, UsersRound, CalendarClock } from "lucide-react";
 import { requireUser } from "../_lib/auth";
 import { currentTheme } from "../_lib/theme";
 import { BankLogo, Footer, Wordmark } from "@/components/Brand";
@@ -110,6 +110,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </NavLink>
             <NavLink href="/admin/schedules" icon={<CalendarClock {...ic} />}>
               Scheduled emails
+            </NavLink>
+            <NavLink href="/admin/health" icon={<Activity {...ic} />}>
+              System health
             </NavLink>
             <NavLink href="/admin/outbox" icon={<Mail {...ic} />}>
               Email delivery

@@ -19,6 +19,7 @@ import {
   updateMonthlySchedule,
 } from "@/server/domain/admin";
 import { retryOutbox } from "@/server/jobs/outbox";
+import { retryAllFailedEmails } from "@/server/jobs/health";
 import { auditOutsideTx } from "@/server/audit";
 import { updatePricingSettings } from "@/server/domain/pricing";
 import { updateSecondSignatory } from "@/server/domain/signatory";
@@ -82,6 +83,13 @@ export const retryOutboxAction = async (_p: ActionState, fd: FormData) =>
     await retryOutbox(s(f, "outboxId"));
     await auditOutsideTx(ctx, { action: "EMAIL_RETRY_REQUESTED", actorRole: "SUPER_ADMIN", details: { outboxId: s(f, "outboxId") } });
   }, "Message re-queued.");
+export const retryAllEmailsAction = async (_p: ActionState, fd: FormData) =>
+  run(fd, async (_f, ctx) => {
+    if (!(await isSuperAdmin(ctx.actor!.staffId))) throw new Error("forbidden");
+    const n = await retryAllFailedEmails();
+    await auditOutsideTx(ctx, { action: "EMAIL_RETRY_REQUESTED", actorRole: "SUPER_ADMIN", details: { all: true, count: n } });
+    return `${n} email(s) put back in the queue. They are sent by the next background run.`;
+  }, "Emails re-queued.");
 export async function uploadTemplateAction(_p: ActionState, fd: FormData): Promise<ActionState> {
   const { ctx } = await requireUser();
   const file = fd.get("file");

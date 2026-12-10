@@ -70,7 +70,7 @@ in the "WakeelBoost Security Review" document.
 
 1. Back up the production database.
 2. `npm ci` then `npm run build`.
-3. `npm run migrate` (applies migrations up to `016_storage_migrations.sql`).
+3. `npm run migrate` (applies migrations up to `019_worker_runs.sql`).
 4. `npm run seed` (real staff, recipient groups and the bank's templates; demo data is refused in
    production).
 5. If the database was ever seeded with demo accounts, suspend them under Administration > Staff:
@@ -80,6 +80,10 @@ in the "WakeelBoost Security Review" document.
 
 ## After deploying
 
+- Open Administration > System health. Every item should read Working. It checks the background
+  run (has it run in the last day, did it fail), emails (failed, given up or stuck), virus scanning
+  (files waiting over 15 minutes) and whether each setting is present. Each problem says what to do.
+  The day after deploying, check again: the background run should have run overnight.
 - Sign in as a Super Admin (8-digit code by email) and open Administration > Credit check
   (SeedFi status), Offer and form templates (all approved and active) and Staff (Omoseni Ademowo as
   Unit Head; grant the real staff their roles).

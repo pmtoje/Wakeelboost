@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { BookUser, Percent, CalendarClock, FileText, History, Mail, Route, Users, UsersRound, ShieldCheck } from "lucide-react";
+import { Activity, BookUser, Percent, CalendarClock, FileText, History, Mail, Route, Users, UsersRound, ShieldCheck } from "lucide-react";
 import { requireSuperAdmin } from "./guard";
 import { db } from "@/server/db";
 import { PageHeader } from "@/components/PageHeader";
 import { formatLagos } from "@/server/time";
+import { systemHealth } from "@/server/jobs/health";
 
 export const metadata = { title: "Administration" };
 
@@ -16,6 +17,7 @@ export default async function AdminHome() {
     n("SELECT count(*) AS n FROM notification_outbox WHERE status IN ('FAILED','DEAD')"),
     n("SELECT count(*) AS n FROM recipient_group_members"),
   ]);
+  const health = await systemHealth();
   const tpl = (await db.query("SELECT name, version, production_approved FROM offer_templates WHERE status = 'ACTIVE' AND doc_type = 'OFFER_LETTER'")).rows[0];
   const recent = (
     await db.query(
@@ -25,6 +27,7 @@ export default async function AdminHome() {
     )
   ).rows;
   const cards = [
+    { href: "/admin/health", icon: Activity, title: "System health", body: health.level === "ok" ? "Background run, emails and virus scanning are working." : health.level === "warn" ? "Working, but something needs attention." : "Something is not working. Open to see what to do." },
     { href: "/admin/staff", icon: Users, title: "Users & roles", body: `${staff} active staff. Provision verified @altbank.ng staff and assign roles, states and positions.` },
     { href: "/admin/directory", icon: BookUser, title: "Bank directory", body: "Upload the bank's staff list (Excel or CSV). Provisioning and recipients are checked against it." },
     { href: "/admin/exceptions", icon: Route, title: "Routing exceptions", body: exceptions ? `${exceptions} stage(s) need an eligible assignee.` : "No unassigned stages. Hand over assigned tasks here." },

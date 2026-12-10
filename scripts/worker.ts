@@ -1,6 +1,7 @@
 import { loadEnv } from "./load-env";
 loadEnv();
 import { workerTick } from "../src/server/jobs/worker";
+import { recordRun } from "../src/server/jobs/health";
 import { closePool } from "../src/server/db";
 import { assertProductionConfig, config } from "../src/server/config";
 
@@ -15,7 +16,7 @@ async function main() {
   console.log(`[worker] started (poll ${config.workerPollMs}ms, env ${config.appEnv})`);
   while (!stopping) {
     try {
-      const r = await workerTick(new Date());
+      const r = await recordRun("worker", () => workerTick(new Date()));
       const o = r.outbox as { sent: number; failed: number };
       if (o.sent || o.failed) console.log(`[worker] outbox sent=${o.sent} failed=${o.failed}`);
       const w = r.weekly as { ran: boolean; sent: number; period: string };
