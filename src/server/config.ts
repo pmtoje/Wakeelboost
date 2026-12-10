@@ -126,7 +126,7 @@ export const config = {
     return int("MAX_UPLOAD_BYTES", 15 * 1024 * 1024);
   },
   get scannerDriver() {
-    return str("SCANNER_DRIVER", "dev") as "dev" | "clamd" | "defer";
+    return str("SCANNER_DRIVER", "dev") as "dev" | "clamd" | "defer" | "s3-guardduty";
   },
   get clamd() {
     return { host: str("CLAMD_HOST", "127.0.0.1"), port: int("CLAMD_PORT", 3310) };
@@ -251,6 +251,7 @@ export function assertProductionConfig(env: NodeJS.ProcessEnv = process.env): vo
   if (config.trustedProxyHops < 1) throw new Error("TRUSTED_PROXY_HOPS must be at least 1 in production: serve WakeelBoost only behind the bank's reverse proxy.");
   void config.previousFieldKeys;
   void config.previousStorageKeys;
+  if (config.scannerDriver === "s3-guardduty" && config.storageDriver !== "s3") throw new Error("SCANNER_DRIVER=s3-guardduty needs STORAGE_DRIVER=s3: AWS GuardDuty scans the files in the S3 bucket.");
   if (config.storageDriver === "sharepoint") {
     const sp = config.sharepoint;
     const missing = ["SHAREPOINT_TENANT_ID", "SHAREPOINT_CLIENT_ID", "SHAREPOINT_CLIENT_SECRET"].filter((k, i) => ![sp.tenantId, sp.clientId, sp.clientSecret][i]);

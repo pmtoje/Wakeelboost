@@ -12,7 +12,7 @@ import { runMonthlyReport, runSaleCompletionReminders, runWeeklyDigest } from ".
 
 /** Retry scans for files left in quarantine (e.g. scanner unavailable at upload time). */
 export async function rescanQuarantined(now = new Date()) {
-  const rows = (await db.query<{ id: string }>("SELECT id FROM documents WHERE scan_status = 'QUARANTINED' AND uploaded_at < $1 LIMIT 20", [new Date(now.getTime() - 60_000)])).rows;
+  const rows = (await db.query<{ id: string }>("SELECT id FROM documents WHERE scan_status = 'QUARANTINED' AND uploaded_at < $1 ORDER BY uploaded_at DESC LIMIT 50", [new Date(now.getTime() - 60_000)])).rows;
   for (const r of rows) await scanDocument(systemCtx(now), r.id).catch((e) => console.error("[worker] scan failed", r.id, e));
 }
 

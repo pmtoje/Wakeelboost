@@ -10,6 +10,8 @@ export interface ScanResult {
 export interface Scanner {
   readonly name: string;
   scan(data: Buffer): Promise<ScanResult>;
+  /** Scanners that judge the stored object itself (S3 + GuardDuty) instead of its bytes. */
+  scanStored?(key: string, uploadedAt: Date, now: Date): Promise<ScanResult>;
 }
 
 const EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
@@ -67,10 +69,64 @@ class DeferredScanner implements Scanner {
   }
 }
 
+/** The object tag Amazon GuardDuty Malware Protection for S3 writes on every object it scans. */
+export const GUARDDUTY_TAG = "GuardDutyMalwareScanStatus";
+/** After this long without a scan result, the file's note tells the administrator what to check. */
+export const GUARDDUTY_OVERDUE_MS = 15 * 60_000;
+
+/**
+ * Amazon GuardDuty Malware Protection for S3. AWS scans each upload in the bucket and tags it with
+ * GuardDutyMalwareScanStatus; this scanner reads that tag (no file bytes are downloaded):
+ *   NO_THREATS_FOUND                    -> clean, released to staff
+ *   THREATS_FOUND                       -> rejected (deleted, audited)
+ *   UNSUPPORTED / ACCESS_DENIED / FAILED -> rejected: AWS could not check the file, so it is never
+ *                                          released unscanned; the uploader is told why
+ *   no tag yet                          -> stays in quarantine until AWS has scanned it
+ */
+export class GuardDutyS3Scanner implements Scanner {
+  readonly name = "s3-guardduty";
+  constructor(private readonly readTags: (key: string) => Promise<Record<string, string>> = s3ObjectTags) {}
+  async scan(): Promise<ScanResult> {
+    throw new Error("SCANNER_DRIVER=s3-guardduty scans stored S3 objects only.");
+  }
+  async scanStored(key: string, uploadedAt: Date, now: Date): Promise<ScanResult> {
+    const status = (await this.readTags(key))[GUARDDUTY_TAG];
+    if (!status) {
+      const overdue = now.getTime() - uploadedAt.getTime() > GUARDDUTY_OVERDUE_MS;
+      return {
+        clean: false,
+        deferred: true,
+        detail: overdue
+          ? "Not scanned by AWS GuardDuty after 15 minutes. An administrator should check that Malware Protection for S3 is switched on for the bucket's quarantine/ folder."
+          : "Waiting for the AWS GuardDuty malware scan.",
+      };
+    }
+    if (status === "NO_THREATS_FOUND") return { clean: true, detail: "AWS GuardDuty: no threats found" };
+    if (status === "THREATS_FOUND") return { clean: false, detail: "AWS GuardDuty: threats found" };
+    if (status === "UNSUPPORTED")
+      return { clean: false, detail: "AWS GuardDuty could not scan this file (for example it is password-protected or too large). Upload a version without a password." };
+    return { clean: false, detail: `AWS GuardDuty could not scan this file (${status.replace(/[^A-Z_]/g, "").slice(0, 40)}). Ask an administrator to check GuardDuty's access to the bucket, then upload it again.` };
+  }
+}
+
+async function s3ObjectTags(key: string): Promise<Record<string, string>> {
+  const m = await import("@aws-sdk/client-s3");
+  const c = new m.S3Client({ region: config.s3.region, endpoint: config.s3.endpoint, forcePathStyle: config.s3.forcePathStyle });
+  const r = await c.send(new m.GetObjectTaggingCommand({ Bucket: config.s3.bucket, Key: key }));
+  return Object.fromEntries((r.TagSet ?? []).map((t) => [t.Key ?? "", t.Value ?? ""]));
+}
+
 let scanner: Scanner | null = null;
+/** Tests only: replace the scanner (null restores the configured one). */
+export function setDocumentScanner(s: Scanner | null) {
+  scanner = s;
+}
 export function documentScanner(): Scanner {
   if (!scanner) {
-    if (config.scannerDriver === "clamd") scanner = new ClamdScanner();
+    if (config.scannerDriver === "s3-guardduty") {
+      if (config.storageDriver !== "s3") throw new Error("SCANNER_DRIVER=s3-guardduty needs STORAGE_DRIVER=s3.");
+      scanner = new GuardDutyS3Scanner();
+    } else if (config.scannerDriver === "clamd") scanner = new ClamdScanner();
     else if (config.scannerDriver === "defer") scanner = new DeferredScanner();
     else scanner = new DevScanner();
   }

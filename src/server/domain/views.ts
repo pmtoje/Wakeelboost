@@ -10,7 +10,7 @@ import { archiveFor } from "./archive";
 import { canSeeCreditDetail, creditResponseDetail, latestCreditCheck } from "./credit-check";
 import { caseAccess } from "./access";
 import { latestAssessment } from "./assessment";
-import { listDocuments } from "./documents";
+import { listDocuments, refreshPendingScans } from "./documents";
 import { workingVersionRead } from "./versions";
 import type { Stage } from "./stages";
 
@@ -240,6 +240,7 @@ export async function getCase(ctx: Ctx, appId: string) {
     await auditOutsideTx(ctx, { action: "CASE_VIEW", outcome: "DENIED", applicationId: appId });
     throw forbidden("You do not have access to this request.");
   }
+  await refreshPendingScans(appId, ctx.now);
   const versionId = app.current_version_id;
   const version = versionId ? (await db.query("SELECT * FROM application_versions WHERE id = $1", [versionId])).rows[0] : null;
   const working = await workingVersionRead(db, appId);

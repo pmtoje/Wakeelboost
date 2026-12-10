@@ -36,7 +36,7 @@ access key goes only into the server's secret store. Attach this policy and noth
     {
       "Sid": "WakeelBoostObjects",
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:GetObjectTagging"],
       "Resource": "arn:aws:s3:::altbank-wakeelboost-documents-prod/*"
     },
     {

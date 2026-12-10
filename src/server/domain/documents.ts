@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
 import { db, withTx } from "../db";
 import type { Ctx } from "../context";
+import { systemCtx } from "../context";
+import { runAfterResponse } from "../background";
 import { audit, auditOutsideTx } from "../audit";
 import { config } from "../config";
 import { sha256Hex, hmac, safeEqualHex } from "../crypto";
@@ -271,7 +273,34 @@ export async function uploadDocument(ctx: Ctx, input: UploadInput): Promise<{ id
     console.error("[scan] deferred to worker", err);
     return "QUARANTINED";
   });
+  if (scanStatus === "QUARANTINED" && documentScanner().scanStored) {
+    // AWS scans in the background: keep checking for its result for a short while after the response.
+    runAfterResponse("scan", () => awaitStoredScan(ctx, rec.id), { requestOnly: true });
+  }
   return { ...rec, scanStatus };
+}
+
+/** Re-check an upload's AWS scan result every few seconds until it is known or the time is up. */
+export async function awaitStoredScan(ctx: Ctx, docId: string, opts: { intervalMs?: number; maxMs?: number } = {}) {
+  const interval = opts.intervalMs ?? 4000;
+  const deadline = Date.now() + (opts.maxMs ?? 50_000);
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, interval));
+    const s = await scanDocument({ ...ctx, now: new Date() }, docId);
+    if (s !== "QUARANTINED") return s;
+  }
+  return "QUARANTINED";
+}
+
+/**
+ * Pick up AWS scan results for a request's files still in quarantine, so opening the request shows
+ * them released (or rejected) without waiting for the scheduled run. Only for scanners that read
+ * the stored object (a cheap tag lookup); other scanners are left to the worker.
+ */
+export async function refreshPendingScans(appId: string, now = new Date()) {
+  if (!documentScanner().scanStored) return;
+  const pending = (await db.query<{ id: string }>("SELECT id FROM documents WHERE application_id = $1 AND scan_status = 'QUARANTINED' LIMIT 20", [appId])).rows;
+  for (const d of pending) await scanDocument(systemCtx(now), d.id).catch(() => undefined);
 }
 
 /**
@@ -308,8 +337,10 @@ export async function scanDocument(ctx: Ctx, docId: string): Promise<string> {
 
   let res: ScanResult;
   try {
-    const data = await objectStore().get(doc.storage_key);
-    res = await documentScanner().scan(data);
+    const scanner = documentScanner();
+    res = scanner.scanStored
+      ? await scanner.scanStored(doc.storage_key, new Date(doc.uploaded_at), ctx.now)
+      : await scanner.scan(await objectStore().get(doc.storage_key));
   } catch (e) {
     // Keep the row quarantined so the worker can retry, but record why it is stuck.
     const detail = `Scan pending: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);

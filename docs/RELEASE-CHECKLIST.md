@@ -38,7 +38,8 @@ in the "WakeelBoost Security Review" document.
    | `TRUSTED_PROXY_HOPS` | `1` or more: WakeelBoost only behind the bank's reverse proxy, with HTTPS |
    | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION`, `S3_SERVER_SIDE_ENCRYPTION=aws:kms`, `S3_KMS_KEY_ID` | from AWS; credentials via the IAM role or the secret store |
    | `MAIL_DRIVER=resend`, `RESEND_API_KEY`, `MAIL_FROM` | Resend (bank decision); verified sending domain |
-   | `SCANNER_DRIVER=clamd`, `CLAMD_HOST`, `CLAMD_PORT` | malware scanning (the development scanner is refused) |
+   | `SCANNER_DRIVER=s3-guardduty` | malware scanning by AWS GuardDuty on the S3 bucket (Vercel); needs `STORAGE_DRIVER=s3` and the AWS steps below |
+   | or `SCANNER_DRIVER=clamd`, `CLAMD_HOST`, `CLAMD_PORT` | malware scanning by ClamAV on a host the app can reach (the development scanner is refused) |
    | `SEEDFI_BASE_URL`, `SEEDFI_API_KEY` | only when SeedFi goes live; until then the check is skipped |
    | `RETENTION_YEARS` | `10` unless the bank's policy says otherwise; the purge is on by default |
 
@@ -49,8 +50,21 @@ in the "WakeelBoost Security Review" document.
    `CRON_SECRET` (a long random value) in the Vercel project's environment variables: Vercel sends it
    with each scheduled call, and the route refuses every call until it is set. On the Pro plan the
    schedule can be raised (for example `*/15 * * * *`) so retries and reminders go out sooner.
-   Malware rescans need a reachable clamd: with `SCANNER_DRIVER=defer` on Vercel, keep a worker with
-   clamd elsewhere, or uploads stay in quarantine.
+   On Vercel, use `SCANNER_DRIVER=s3-guardduty` (step 5) so uploads are scanned without a ClamAV host.
+5. **AWS malware scanning (`SCANNER_DRIVER=s3-guardduty`).** In the bank's AWS account:
+   - GuardDuty > Malware Protection for S3 > enable it for the documents bucket, limited to the
+     object prefix `quarantine/` (uploads land there first; scanning the released copies would
+     only double the cost). Let GuardDuty tag scanned objects (object tagging on).
+   - The GuardDuty service role needs to read the bucket; if the bucket uses `aws:kms`, it also needs
+     `kms:Decrypt` on that key. AWS creates or shows the required policy in the same screen.
+   - The WakeelBoost AWS credentials need `s3:GetObjectTagging` on the bucket (in addition to the
+     existing get/put/delete).
+   How it behaves: an upload stays in quarantine until GuardDuty tags it. `NO_THREATS_FOUND`
+   releases it; `THREATS_FOUND`, `UNSUPPORTED` (e.g. password-protected), `ACCESS_DENIED` or
+   `FAILED` reject it, so no file is ever released unscanned. The app checks for the result for about
+   a minute after the upload, whenever the request is opened, and at each scheduled run. A file not
+   scanned after 15 minutes shows a note asking an administrator to check the GuardDuty set-up.
+   AWS charges GuardDuty per GB scanned and per object; check the current price with AWS.
 
 ## Deploying
 
