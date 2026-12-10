@@ -45,11 +45,13 @@ in the "WakeelBoost Security Review" document.
 
 4. **Hosts:** LibreOffice on the app and worker hosts (PDF letters); at least one worker
    (`npm run worker`): it sends email, retries letters and archives, sends reminders and runs retention.
-   **On Vercel** there is no long-running worker: `vercel.json` schedules `/api/cron/worker` once a day
-   at 07:00 UTC (08:00 Lagos; on the Hobby plan Vercel runs it some time within that hour). Set
+   **On Vercel** there is no long-running worker: `vercel.json` schedules `/api/cron/worker` every
+   15 minutes (`*/15 * * * *`). This needs a Vercel plan that allows scheduled jobs more often than
+   once a day (Pro). If the plan does not allow it, go back to once a day (`0 7 * * *`, 08:00 Lagos)
+   and change `RUN_OVERDUE_MS` in `src/server/jobs/health.ts` to 26 hours with it, or System
+   health will report the run as late. Set
    `CRON_SECRET` (a long random value) in the Vercel project's environment variables: Vercel sends it
-   with each scheduled call, and the route refuses every call until it is set. On the Pro plan the
-   schedule can be raised (for example `*/15 * * * *`) so retries and reminders go out sooner.
+   with each scheduled call, and the route refuses every call until it is set.
    On Vercel, use `SCANNER_DRIVER=s3-guardduty` (step 5) so uploads are scanned without a ClamAV host.
 5. **AWS malware scanning (`SCANNER_DRIVER=s3-guardduty`).** In the bank's AWS account:
    - GuardDuty > Malware Protection for S3 > enable it for the documents bucket, limited to the

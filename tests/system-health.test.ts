@@ -24,14 +24,16 @@ describe("System Health: background run", () => {
     expect(c.fix).toMatch(/Set CRON_SECRET/);
   });
 
-  it("is working after a scheduled run, and not working when a day passes without one", async () => {
+  it("is working after a scheduled run, and not working when an hour passes without one", async () => {
     await runScheduledWorker(new Date(), 1000);
     expect((await check("run")).level).toBe("ok");
     expect((await check("run")).facts[0].label).toMatch(/scheduled run/);
-    const later = new Date(Date.now() + RUN_OVERDUE_MS + HOUR);
+    expect(RUN_OVERDUE_MS).toBe(HOUR);
+    expect((await check("run", new Date(Date.now() + 45 * 60_000))).level).toBe("ok"); // two missed runs: still fine
+    const later = new Date(Date.now() + RUN_OVERDUE_MS + 60_000);
     const c = await check("run", later, { VERCEL: "1" });
     expect(c.level).toBe("fail");
-    expect(c.summary).toMatch(/It should run at least once a day/);
+    expect(c.summary).toMatch(/It should run every 15 minutes/);
     expect(c.fix).toMatch(/CRON_SECRET is not set/);
   });
 

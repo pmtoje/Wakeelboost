@@ -59,8 +59,8 @@ const ago = (from: Date, now: Date) => {
   return `${Math.round(h / 24)} days ago`;
 };
 const SOURCE_LABEL: Record<string, string> = { cron: "scheduled run (Vercel)", worker: "background worker" };
-/** A daily schedule that ran on time is at most ~24 hours old; allow 2 hours of slack. */
-export const RUN_OVERDUE_MS = 26 * 3600_000;
+/** The scheduled run is every 15 minutes (vercel.json); flag it after an hour, i.e. several missed runs. */
+export const RUN_OVERDUE_MS = 60 * 60_000;
 export const EMAIL_STUCK_MS = 30 * 60_000;
 
 /**
@@ -104,7 +104,7 @@ export async function systemHealth(now = new Date(), env: Record<string, string 
       title: "Background run",
       level: "fail",
       summary: "The background run has never run. Reminders, the weekly digest, email retries and retention are not happening.",
-      fix: onVercel && !cronSecretSet ? "Set CRON_SECRET in the Vercel project's environment variables and redeploy. The scheduled run starts at the next 08:00 Lagos time." : "On Vercel, check that CRON_SECRET is set and the cron job is listed under Settings > Cron Jobs. On a server, start `npm run worker`.",
+      fix: onVercel && !cronSecretSet ? "Set CRON_SECRET in the Vercel project's environment variables and redeploy. The scheduled run then starts within 15 minutes." : "On Vercel, check that CRON_SECRET is set and the cron job is listed under Settings > Cron Jobs. On a server, start `npm run worker`.",
       facts: runFacts,
     };
   } else if (latest.last_ok === false) {
@@ -121,7 +121,7 @@ export async function systemHealth(now = new Date(), env: Record<string, string 
       key: "run",
       title: "Background run",
       level: "fail",
-      summary: `The background run last finished ${ago(latest.last_finished_at!, now)}. It should run at least once a day.`,
+      summary: `The background run last finished ${ago(latest.last_finished_at!, now)}. It should run every 15 minutes.`,
       fix: onVercel && !cronSecretSet ? "CRON_SECRET is not set: Vercel's scheduled call is being refused. Set it and redeploy." : "Check the cron job under the Vercel project's Settings > Cron Jobs (or that `npm run worker` is running).",
       facts: runFacts,
     };
@@ -206,7 +206,7 @@ export async function systemHealth(now = new Date(), env: Record<string, string 
     { label: "Document storage", value: config.storageDriver === "s3" ? `S3 bucket ${set(!!config.s3.bucket)}` : config.storageDriver, level: config.storageDriver === "s3" ? (config.s3.bucket ? "ok" : "fail") : config.isProduction && config.storageDriver === "local" ? "fail" : "ok" },
     { label: "Email service", value: `${config.mailDriver}${config.mailDriver === "resend" ? `, API key ${set(!!config.resend.apiKey)}` : config.mailDriver === "smtp" ? `, host ${set(!!config.smtp.host)}` : ""}`, level: mailOk ? "ok" : "fail" },
     { label: "Virus scanner", value: DRIVER_LABEL[driver] ?? driver, level: config.isProduction && driver === "dev" ? "fail" : "ok" },
-    { label: "Scheduled run secret (CRON_SECRET)", value: set(cronSecretSet), level: cronSecretSet ? "ok" : onVercel ? "fail" : "warn", note: cronSecretSet ? undefined : onVercel ? "Without it Vercel's daily run is refused." : "Needed only on Vercel." },
+    { label: "Scheduled run secret (CRON_SECRET)", value: set(cronSecretSet), level: cronSecretSet ? "ok" : onVercel ? "fail" : "warn", note: cronSecretSet ? undefined : onVercel ? "Without it Vercel's scheduled run is refused." : "Needed only on Vercel." },
     { label: "Retention purge", value: config.retentionPurgeEnabled ? `on (${config.retentionYears} years)` : "off", level: config.retentionPurgeEnabled ? "ok" : "warn" },
   ];
 
