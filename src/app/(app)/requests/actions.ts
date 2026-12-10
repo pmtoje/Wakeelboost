@@ -96,7 +96,7 @@ export async function uploadDocumentAction(_p: ActionState, fd: FormData): Promi
       replacesDocumentId: str(fd, "replacesDocumentId") || null,
     });
     if (r.scanStatus === "REJECTED") return { ok: false, error: "The file failed the malware scan and was quarantined. It will not be used." };
-    return { ok: true, message: r.scanStatus === "CLEAN" ? `Uploaded (version ${r.version}).` : "Uploaded. The file is in quarantine until the scan completes.", nonce: Date.now() };
+    return { ok: true, message: r.scanStatus === "CLEAN" ? `Uploaded (version ${r.version}).` : "Uploaded. Scanning for viruses: this page updates by itself when the scan finishes.", nonce: Date.now() };
   } catch (e) {
     return toActionError(e);
   }

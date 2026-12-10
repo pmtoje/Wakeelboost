@@ -280,12 +280,16 @@ export async function uploadDocument(ctx: Ctx, input: UploadInput): Promise<{ id
   return { ...rec, scanStatus };
 }
 
-/** Re-check an upload's AWS scan result every few seconds until it is known or the time is up. */
-export async function awaitStoredScan(ctx: Ctx, docId: string, opts: { intervalMs?: number; maxMs?: number } = {}) {
-  const interval = opts.intervalMs ?? 4000;
-  const deadline = Date.now() + (opts.maxMs ?? 50_000);
+/**
+ * Re-check an upload's AWS scan result until it is known or the time is up: first after 1 second,
+ * then every 2 seconds (a tag lookup each time, no file download).
+ */
+export async function awaitStoredScan(ctx: Ctx, docId: string, opts: { firstMs?: number; intervalMs?: number; maxMs?: number } = {}) {
+  const deadline = Date.now() + (opts.maxMs ?? 55_000);
+  let wait = opts.firstMs ?? opts.intervalMs ?? 1000;
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, interval));
+    await new Promise((r) => setTimeout(r, wait));
+    wait = opts.intervalMs ?? 2000;
     const s = await scanDocument({ ...ctx, now: new Date() }, docId);
     if (s !== "QUARANTINED") return s;
   }

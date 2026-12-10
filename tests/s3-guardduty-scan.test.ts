@@ -79,7 +79,7 @@ describe("malware scanning by AWS GuardDuty (S3)", () => {
     const a = await uploadDocument(rm, { applicationId: id, category: "SUPPORTING", filename: "a.pdf", data: makePdf("a") });
     const keyA = (await docRow(a.id)).storage_key;
     setTimeout(() => tags.set(keyA, "NO_THREATS_FOUND"), 30);
-    expect(await awaitStoredScan(rm, a.id, { intervalMs: 20, maxMs: 2000 })).toBe("CLEAN");
+    expect(await awaitStoredScan(rm, a.id, { firstMs: 5, intervalMs: 20, maxMs: 2000 })).toBe("CLEAN");
 
     const b = await uploadDocument(rm, { applicationId: id, category: "SUPPORTING", filename: "b.pdf", data: makePdf("b") });
     expect(await awaitStoredScan(rm, b.id, { intervalMs: 10, maxMs: 40 })).toBe("QUARANTINED");
@@ -95,6 +95,20 @@ describe("malware scanning by AWS GuardDuty (S3)", () => {
     const d = await docRow(r.id);
     expect(d.scan_status).toBe("QUARANTINED");
     expect(d.scan_detail).toMatch(/Malware Protection for S3 is switched on/);
+  });
+});
+
+describe("fast scan results", () => {
+  it("checks AWS 1 second after the upload and every 2 seconds after that", async () => {
+    const { id, rm } = await returnedCase();
+    const r = await uploadDocument(rm, { applicationId: id, category: "SUPPORTING", filename: "fast.pdf", data: makePdf("fast") });
+    const key = (await docRow(r.id)).storage_key;
+    const t0 = Date.now();
+    setTimeout(() => tags.set(key, "NO_THREATS_FOUND"), 200); // AWS finishes almost at once
+    expect(await awaitStoredScan(rm, r.id)).toBe("CLEAN");
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(900);
+    expect(took).toBeLessThan(2500); // released on the first check, not after a longer wait
   });
 });
 
