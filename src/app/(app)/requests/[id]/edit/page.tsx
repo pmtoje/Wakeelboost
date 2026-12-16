@@ -10,6 +10,7 @@ import { koboToNairaString } from "@/server/money";
 import { formatLagos } from "@/server/time";
 import { PageHeader } from "@/components/PageHeader";
 import { DraftForm } from "./DraftForm";
+import { ScanWatcher } from "@/components/ScanWatcher";
 import { originationOpen } from "@/server/domain/credit-check";
 
 export const metadata = { title: "Edit request" };
@@ -42,6 +43,7 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
   const typeLabel = APPLICANT_TYPE_LABELS[app.applicant_type as keyof typeof APPLICANT_TYPE_LABELS];
   return (
     <>
+      <ScanWatcher appId={id} pendingIds={docs.filter((d) => d.scan_status === "QUARANTINED").map((d) => d.id)} />
       <PageHeader
         crumbs={[{ href: "/requests", label: "View Progress" }, { href: `/requests/${id}`, label: app.ref }, { label: app.stage === "DRAFT" ? "Draft" : "Correction" }]}
         eyebrow={app.stage === "DRAFT" ? "New request" : "Correction"}

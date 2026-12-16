@@ -153,6 +153,14 @@ export function RetryButton({ id }: { id: string }) {
   );
 }
 
+export function RetryAllEmailsButton({ count }: { count: number }) {
+  return (
+    <ActionForm action={A.retryAllEmailsAction} className="row">
+      <SubmitButton className="btn btn-sm btn-dark">Retry all {count} failed email{count === 1 ? "" : "s"}</SubmitButton>
+    </ActionForm>
+  );
+}
+
 export function UploadTemplateForm() {
   return (
     <ActionForm action={A.uploadTemplateAction} resetOnSuccess encType="multipart/form-data">

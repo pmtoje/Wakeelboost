@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { processOutbox } from "./outbox";
 import { workerTick } from "./worker";
+import { recordRun } from "./health";
 
 /**
  * Scheduled run of the background worker for serverless hosting (Vercel Cron), where no
@@ -17,6 +18,10 @@ export function cronAuthorized(authHeader: string | null, secret = process.env.C
 }
 
 export async function runScheduledWorker(now = new Date(), budgetMs = 45_000) {
+  return recordRun("cron", () => scheduledWork(now, budgetMs), now);
+}
+
+async function scheduledWork(now: Date, budgetMs: number) {
   const started = Date.now();
   const tick = await workerTick(now);
   let sent = 0;

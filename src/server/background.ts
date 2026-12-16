@@ -6,7 +6,8 @@ import { after } from "next/server";
  * emails it queued; outside one (worker, scripts, tests) the work runs as a background promise and
  * the worker sends the emails. Failures are logged and picked up again by the worker.
  */
-export function runAfterResponse(label: string, work: () => Promise<unknown>) {
+/** `requestOnly`: skip the work outside a request (it is only worth doing while a request keeps the function alive). */
+export function runAfterResponse(label: string, work: () => Promise<unknown>, opts: { requestOnly?: boolean } = {}) {
   const attempt = async () => {
     try {
       await work();
@@ -26,6 +27,6 @@ export function runAfterResponse(label: string, work: () => Promise<unknown>) {
   try {
     after(run);
   } catch {
-    void attempt();
+    if (!opts.requestOnly) void attempt();
   }
 }

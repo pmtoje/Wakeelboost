@@ -58,7 +58,7 @@ export function UploadPanel({
         return;
       }
       if (xhr.status >= 200 && xhr.status < 300 && body.ok) {
-        setPhase({ kind: "done", msg: body.scanStatus === "CLEAN" ? `Uploaded ${f.name} (version ${body.version}).` : `Uploaded ${f.name}. It stays in quarantine until the scan completes.` });
+        setPhase({ kind: "done", msg: body.scanStatus === "CLEAN" ? `Uploaded ${f.name} (version ${body.version}).` : `Uploaded ${f.name}. Scanning for viruses: this page updates by itself when the scan finishes.` });
         if (fileRef.current) fileRef.current.value = "";
         setFileName("");
         router.refresh();

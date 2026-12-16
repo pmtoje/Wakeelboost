@@ -32,6 +32,7 @@ function monthlyEquivalent(c: { instalments: unknown[]; assessment: { inputs: un
   return c.instalments.length > 0 && c.instalments.length !== tenor;
 }
 import { UploadPanel } from "@/components/UploadPanel";
+import { ScanWatcher } from "@/components/ScanWatcher";
 import { AssessmentForm, BookingForm, CrmsOkay, FirstReviewApprove, OfferLetterPanel, PrefillFormsButton, SaleCompletion, ReasonButton, RetryArchiveButton, ReminderButton, RevealIdentifiers, TaskButton } from "./CaseClient";
 
 type Case = Awaited<ReturnType<typeof getCase>>;
@@ -139,6 +140,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
 
   return (
     <>
+      <ScanWatcher appId={app.id} pendingIds={c.documents.filter((d) => d.scan_status === "QUARANTINED" && !d.purged_at).map((d) => d.id)} />
       <nav aria-label="Breadcrumb" className="crumbs" style={{ marginBottom: 8 }}>
         <Link href="/queue">My Action Queue</Link>
         <span aria-hidden="true">/</span>
