@@ -27,6 +27,17 @@ export async function migrate(databaseUrl: string, opts: { reset?: boolean; log?
         throw new Error(`Migration ${f} failed: ${(e as Error).message}`);
       }
     }
+    // Supabase exposes the public schema through PostgREST. Every table must have RLS
+    // enabled so anon/authenticated keys cannot read or write it directly.
+    const unprotected = await client.query<{ relname: string }>(
+      `SELECT c.relname
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity`,
+    );
+    for (const { relname } of unprotected.rows) {
+      await client.query(`ALTER TABLE public.${client.escapeIdentifier(relname)} ENABLE ROW LEVEL SECURITY`);
+    }
   } finally {
     await client.end();
   }
