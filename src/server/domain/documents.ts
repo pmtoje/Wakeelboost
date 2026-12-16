@@ -33,6 +33,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
   { code: "GSI_FORM", label: "GSI form", multiple: false },
   { code: "INSURANCE_SIGNED", label: "Customer-signed insurance document", multiple: false },
   { code: "INSURANCE_EVIDENCE", label: "Evidence of insurance (Credit Officer 3)", multiple: false },
+  { code: "CRMS_EVIDENCE", label: "CRMS evidence", multiple: true },
   { code: "SUPPORTING", label: "Other supporting document", multiple: true },
   { code: "SEEDFI_CREDIT_REPORT", label: "SeedFi credit check report", multiple: false },
   { code: "POST_DISBURSEMENT", label: "Murabaha sale contract (signed, post-disbursement)", multiple: false },
@@ -64,6 +65,8 @@ export const UPLOADABLE_BY_STAGE: Partial<Record<Stage, string[]>> = {
   CREDIT_CORRECTION: ["CREDIT_REPORT", "DSR_EXCEPTION_EVIDENCE", "SUPPORTING"],
   OFFER_PREPARATION: [...PACK, "SUPPORTING"],
   CO3_PACK_REVIEW: ["INSURANCE_EVIDENCE", "SUPPORTING"],
+  // Evidence that the CRMS code was logged (Dec 2026: required for every product before disbursement).
+  DISBURSEMENT_CHECK: ["CRMS_EVIDENCE", "SUPPORTING"],
   // Customer-signed documents are filed only by the initiator: CO3 returns the pack to them (security review M7).
   DISBURSEMENT_CORRECTION: ["INSURANCE_EVIDENCE", "SUPPORTING"],
   VENDOR_CONFIRMATION: ["POST_DISBURSEMENT", "SUPPORTING"],
@@ -185,6 +188,7 @@ export async function uploadDocument(ctx: Ctx, input: UploadInput): Promise<{ id
   if (input.data.length > config.maxUploadBytes) throw invalid(`The file exceeds the ${Math.round(config.maxUploadBytes / 1048576)} MB limit.`);
   const mime = sniffAllowedType(filename, input.data);
   if (!mime) throw invalid(`Unsupported or mismatched file type. Allowed: ${ALLOWED_EXTENSIONS.join(", ")}.`);
+  if (input.category === "SIGNED_OFFER" && mime !== "application/pdf") throw invalid("Upload the signed offer letter as a PDF file.");
   if (input.category === "GENERATED_OFFER" || input.category === "GENERATED_OFFER_PDF" || input.category === "FACILITY_ARCHIVE" || input.category === "SEEDFI_CREDIT_REPORT" || input.category.startsWith("PREFILLED_")) throw forbidden("Generated documents are produced by the system.");
 
   if (!/^[0-9a-f-]{36}$/i.test(input.applicationId)) throw notFound();

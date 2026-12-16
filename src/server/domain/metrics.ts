@@ -10,6 +10,11 @@
  */
 import type { Db } from "../db";
 import { fromLagos, lagosParts } from "../time";
+import { MERCHANT_TEAM_ROLES } from "./oversight";
+
+export interface MetricScope {
+  merchantOnly?: boolean;
+}
 
 export interface Period {
   from: Date;
@@ -189,12 +194,13 @@ export interface OversightFilters {
   credit?: string | null; // credit_check_status
 }
 
-function filterSql(f: OversightFilters, params: unknown[]) {
+function filterSql(f: OversightFilters, params: unknown[], scope: MetricScope = {}) {
   const w: string[] = [];
   const add = (sql: string, v: unknown) => {
     params.push(v);
     w.push(sql.replace("?", `$${params.length}`));
   };
+  if (scope.merchantOnly) w.push(`a.initiator_role IN (${MERCHANT_TEAM_ROLES.map((r) => `'${r}'`).join(",")})`);
   if (f.rm) add("a.initiator_id = ?", f.rm);
   if (f.team) add("a.initiator_role = ?", f.team);
   if (f.region) add("a.region = ?", f.region);
@@ -206,9 +212,9 @@ function filterSql(f: OversightFilters, params: unknown[]) {
   return w.length ? `AND ${w.join(" AND ")}` : "";
 }
 
-export async function oversightOverview(q: Db, p: Period, f: OversightFilters) {
+export async function oversightOverview(q: Db, p: Period, f: OversightFilters, scope: MetricScope = {}) {
   const params: unknown[] = [p.from, p.to, APPROVAL_STAGES, DISBURSEMENT_STAGES];
-  const where = filterSql(f, params);
+  const where = filterSql(f, params, scope);
   const r = (
     await q.query(
       `SELECT
@@ -266,9 +272,9 @@ export interface OpenTaskRow {
 }
 
 /** Every open task with its holder and how long it has been waiting (from task timestamps). */
-export async function openQueue(q: Db, f: OversightFilters, now = new Date()): Promise<OpenTaskRow[]> {
+export async function openQueue(q: Db, f: OversightFilters, now = new Date(), scope: MetricScope = {}): Promise<OpenTaskRow[]> {
   const params: unknown[] = [now];
-  const where = filterSql(f, params);
+  const where = filterSql(f, params, scope);
   return (
     await q.query<OpenTaskRow>(
       `SELECT t.id AS task_id, a.id AS application_id, a.ref, a.customer_name, a.requested_amount_kobo, t.stage, t.assignee_role,
@@ -287,4 +293,74 @@ export async function openQueue(q: Db, f: OversightFilters, now = new Date()): P
 
 export async function stageTargets(q: Db): Promise<Record<string, number>> {
   return Object.fromEntries((await q.query<{ stage: string; target_hours: number }>("SELECT stage, target_hours FROM stage_targets")).rows.map((r) => [r.stage, r.target_hours]));
+}
+
+// ------------------------------------------------------------------ Merchant Head: team activity
+
+export interface MerchantTeamMemberActivity {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  actions: number;
+  treated: number;
+  approved: number;
+  returned: number;
+  declined: number;
+}
+
+export interface MerchantTeamAction {
+  decision_id: string;
+  application_id: string;
+  ref: string;
+  customer_name: string | null;
+  actor_name: string;
+  actor_role: string;
+  stage: string;
+  action: string;
+  reason: string | null;
+  created_at: Date;
+}
+
+/** Decisions taken by Merchant Officer line staff (officers, leads and the Head) in the period. */
+export async function merchantTeamActivity(q: Db, p: Period, f: OversightFilters = {}) {
+  const params: unknown[] = [p.from, p.to];
+  const where = filterSql(f, params, { merchantOnly: true });
+  const roleList = MERCHANT_TEAM_ROLES.map((r) => `'${r}'`).join(",");
+  const members = (
+    await q.query<MerchantTeamMemberActivity>(
+      `SELECT d.actor_id AS id, s.full_name AS name, s.email,
+              string_agg(DISTINCT d.actor_role, ', ') AS role,
+              count(*)::int AS actions,
+              count(DISTINCT d.application_id)::int AS treated,
+              count(DISTINCT d.application_id) FILTER (WHERE d.action IN ('APPROVE','PROCEED','ENDORSE'))::int AS approved,
+              count(*) FILTER (WHERE d.action IN ('RETURN','REQUEST_INITIATOR','SEND_FOR_CORRECTION'))::int AS returned,
+              count(DISTINCT d.application_id) FILTER (WHERE d.action = 'REJECT')::int AS declined
+         FROM decisions d
+         JOIN applications a ON a.id = d.application_id
+         JOIN staff s ON s.id = d.actor_id
+        WHERE d.created_at >= $1 AND d.created_at < $2
+          AND d.actor_role IN (${roleList})
+          ${where}
+        GROUP BY d.actor_id, s.full_name, s.email
+        ORDER BY treated DESC, actions DESC, s.full_name`,
+      params,
+    )
+  ).rows;
+  const recent = (
+    await q.query<MerchantTeamAction>(
+      `SELECT d.id AS decision_id, a.id AS application_id, a.ref, a.customer_name,
+              s.full_name AS actor_name, d.actor_role, d.stage, d.action, d.reason, d.created_at
+         FROM decisions d
+         JOIN applications a ON a.id = d.application_id
+         JOIN staff s ON s.id = d.actor_id
+        WHERE d.created_at >= $1 AND d.created_at < $2
+          AND d.actor_role IN (${roleList})
+          ${where}
+        ORDER BY d.created_at DESC, d.seq DESC
+        LIMIT 100`,
+      params,
+    )
+  ).rows;
+  return { members, recent };
 }

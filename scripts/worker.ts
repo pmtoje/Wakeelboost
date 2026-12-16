@@ -11,8 +11,20 @@ import { assertProductionConfig, config } from "../src/server/config";
  */
 assertProductionConfig();
 let stopping = false;
+
+/** Host and user only: never log the password, but make it obvious which database is in use. */
+function databaseTarget(raw: string): string {
+  try {
+    const url = new URL(raw);
+    return `${url.hostname}:${url.port || "5432"} (user ${decodeURIComponent(url.username)})`;
+  } catch {
+    return "unparseable DATABASE_URL";
+  }
+}
+
 async function main() {
   console.log(`[worker] started (poll ${config.workerPollMs}ms, env ${config.appEnv})`);
+  console.log(`[worker] database ${databaseTarget(config.databaseUrl)}`);
   while (!stopping) {
     try {
       const r = await workerTick(new Date());

@@ -20,9 +20,10 @@ async function text(buf: Buffer) {
   const xml = await z.file("word/document.xml")!.async("string");
   return xml.replace(/<w:tab\/>/g, "\t").replace(/<\/w:p>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
 }
-async function offerFor(initiator: "RM" | "ANM_NORTH" | "MERCHANT_OFFICER", type: "INDIVIDUAL" | "ENTERPRISE" | "LIMITED", amount: number) {
+async function offerFor(initiator: "RM" | "ANM_NORTH" | "MERCHANT_OFFICER", type: "INDIVIDUAL" | "ENTERPRISE" | "LIMITED", amount: number, opts: { clearEndorser?: boolean } = {}) {
   const id = await createSubmittedCase({ initiator, type, amountKobo: amount });
   await driveToOffer(id);
+  if (opts.clearEndorser) await db.query("UPDATE applications SET endorser_id = NULL WHERE id = $1", [id]);
   const t = await openTaskOf(id);
   const r = await generateOffer(await ctxFor(t.email!), id);
   const doc = (await listDocuments(db, id)).find((d) => d.id === r.documentId)!;
@@ -80,6 +81,21 @@ describe("bank DOCX offer letters per applicant type", () => {
     expect(body).toContain("Regional Business Executive");
     expect(body).toMatch(/Stamp Duty:\s*0\.125% of the facility amount/);
     expect(body).not.toMatch(/\{\{|Insert Name|xxxx/);
+  });
+
+  it("Enterprise and Limited use the officer who actually endorsed the request when the stored endorser is missing", async () => {
+    const enterprise = await offerFor("MERCHANT_OFFICER", "ENTERPRISE", NAIRA(20_000_000), { clearEndorser: true });
+    expect(enterprise.body).toContain("Kemi Ajayi");
+    expect(enterprise.body).toContain("Merchant Officer Lead");
+    const limited = await offerFor("RM", "LIMITED", NAIRA(30_000_000), { clearEndorser: true });
+    expect(limited.body).toContain("Ade Okafor");
+    expect(limited.body).toContain("Relationship Manager");
+    expect(limited.body).toContain("Tunde Adeyemi");
+    expect(limited.body).toContain("Regional Business Executive");
+    const anm = await offerFor("ANM_NORTH", "ENTERPRISE", NAIRA(20_000_000), { clearEndorser: true });
+    expect(anm.body).toContain("Ibrahim Danjuma");
+    expect(anm.body).toContain("ANM Lead");
+    expect(anm.body).not.toContain("North ANM Lead");
   });
 
   it("a single-director company drops the repeated director line", async () => {

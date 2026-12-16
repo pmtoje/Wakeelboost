@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * Client side of the 5-minute inactivity timeout (the server is authoritative).
+ * Client side of the inactivity timeout (the server is authoritative).
  *  - Real user input (keys, pointer, scroll) sends a throttled activity heartbeat.
  *  - Background status polling uses an endpoint that never extends the session.
  *  - On timeout the protected UI is hidden immediately and the user is sent to sign in again.

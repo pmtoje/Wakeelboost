@@ -24,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ws === "MERCHANT_HEAD";
   const isAdmin = roles.includes("SUPER_ADMIN");
   const canReport = roles.includes("SUPER_ADMIN") || roles.includes("REPORTING_ADMIN");
-  const oversight = roles.includes("SUPER_ADMIN") || roles.includes("DIVISIONAL_HEAD") || roles.includes("UNIT_HEAD");
+  const oversight = roles.includes("SUPER_ADMIN") || roles.includes("DIVISIONAL_HEAD") || roles.includes("UNIT_HEAD") || roles.includes("MERCHANT_HEAD");
   const exceptions = isAdmin ? Number((await db.query("SELECT count(*) AS n FROM tasks WHERE status = 'OPEN' AND assignee_id IS NULL")).rows[0].n) : 0;
   const initials = session.fullName.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   return (
@@ -153,7 +153,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               ) : (
                 <span className="badge">{ws ? ROLE_LABELS[ws] : ""}</span>
               )}
-              <div className="small muted">Sessions end after 5 minutes of inactivity.</div>
+              <div className="small muted">Sessions end after {Math.round(config.sessionIdleSeconds / 60)} minutes of inactivity.</div>
               <form action={signOutAction}>
                 <button className="btn btn-block">Sign out</button>
               </form>

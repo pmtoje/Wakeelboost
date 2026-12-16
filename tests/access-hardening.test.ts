@@ -5,7 +5,7 @@ import { NAIRA } from "@/server/money";
 import { caseAccess } from "@/server/domain/access";
 import { canSeeCreditDetail } from "@/server/domain/credit-check";
 import { readDocumentForActor } from "@/server/domain/documents";
-import { bookedRequests, getCase, processedRequests, revealIdentifiers } from "@/server/domain/views";
+import { actionQueue, bookedRequests, getCase, processedRequests, revealIdentifiers } from "@/server/domain/views";
 import { createDraft, saveDraft, submitApplication } from "@/server/domain/workflow";
 import { revokeRole } from "@/server/domain/admin";
 import { act, approveFirstReview, passCreditCheck, createSubmittedCase, ctxFor, driveToClosed, driveToOffer } from "@/server/demo/scenario";
@@ -125,6 +125,13 @@ describe("access control hardening (security review M5, M6)", () => {
     const { id } = await createDraft(ctx, { initiatorRole: "MERCHANT_HEAD", applicantType: "INDIVIDUAL" });
     const app = (await db.query("SELECT initiator_role FROM applications WHERE id = $1", [id])).rows[0];
     expect(app.initiator_role).toBe("MERCHANT_HEAD");
+  });
+
+  it("a request at business endorsement appears for its ANM Lead", async () => {
+    const id = await createSubmittedCase({ initiator: "ANM_NORTH", amountKobo: NAIRA(1_000_000) });
+    const north = await staffId("anm.lead.north@altbank.ng");
+    expect((await caseAccess(db, north, id)).canView).toBe(true);
+    expect((await actionQueue(db, north, {})).rows.map((r) => r.application_id)).toContain(id);
   });
 
   it("Booked Requests are limited to the regions a Reporting Admin is scoped to", async () => {
