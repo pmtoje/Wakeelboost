@@ -9,6 +9,22 @@ import { NextResponse, type NextRequest } from "next/server";
  *  - sets a per-request Content-Security-Policy with a script nonce (security review M1). Next.js
  *    reads the nonce from the request header and applies it to its own scripts.
  */
+/**
+ * Retirement: WakeelBoost has moved to ARAF. Every page now sends people to the notice at
+ * /moved-to-araf. The notice and the files it needs still load; the scheduled background run
+ * (/api/cron/) keeps working; any other API answers 410 Gone. RETIREMENT_REDIRECT=off turns it off.
+ */
+export const RETIREMENT_PAGE = "/moved-to-araf";
+export function retirementRoute(pathname: string, env: Record<string, string | undefined> = process.env): "pass" | "notice" | "gone" {
+  if (env.RETIREMENT_REDIRECT === "off") return "pass";
+  if (pathname === RETIREMENT_PAGE || pathname.startsWith(`${RETIREMENT_PAGE}/`)) return "pass";
+  if (/^\/(_next|images|brand)\//.test(pathname)) return "pass"; // the notice's own scripts, photo and logos
+  if (/^\/[^/]+\.(svg|ico|png|jpg|txt|webmanifest)$/.test(pathname)) return "pass"; // icons and other root files
+  if (pathname.startsWith("/api/cron/")) return "pass"; // scheduled background run (authenticated by CRON_SECRET)
+  if (pathname.startsWith("/api/")) return "gone";
+  return "notice";
+}
+
 const MB = 1024 * 1024;
 const MAX_UPLOAD = Number(process.env.MAX_UPLOAD_BYTES || 15 * MB);
 
@@ -39,6 +55,17 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
 
 export function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
+  const retired = retirementRoute(path);
+  if (retired === "gone") {
+    return NextResponse.json({ ok: false, error: "WakeelBoost has moved to ARAF." }, { status: 410, headers: { "Cache-Control": "no-store" } });
+  }
+  if (retired === "notice") {
+    const to = new URL(RETIREMENT_PAGE, req.url);
+    // 307 keeps it temporary (browsers do not cache it); a form post from an open tab becomes a GET (303).
+    const res = NextResponse.redirect(to, req.method === "GET" || req.method === "HEAD" ? 307 : 303);
+    res.headers.set("Cache-Control", "no-store");
+    return res;
+  }
   if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
     const len = req.headers.get("content-length");
     const limit = bodyLimit(path);
