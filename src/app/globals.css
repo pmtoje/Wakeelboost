@@ -372,6 +372,17 @@ dialog.modal::backdrop { background: rgb(0 0 0 / 60%); }
   :root[data-theme="light"] .auth::before { background: linear-gradient(90deg, #f5f4effa, #f5f4efc9 66%, #f5f4ef68); }
   .auth-header .wordmark-text { font-size: 26px; }
 }
+/* retirement notice: WakeelBoost has moved to ARAF */
+.move-eyebrow { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--graphite); background: var(--yellow); }
+.move-lede { max-width: 440px; font-size: 16px; }
+.move-cta { max-width: 330px; margin-top: 26px; text-decoration: none; }
+.move-cta:hover { text-decoration: none; }
+.move-cta:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.move-points { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 14px; max-width: 440px; }
+.move-points li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.move-points li strong { color: var(--ink); font-weight: 600; }
+.move-points .icon { flex: none; margin-top: 2px; color: var(--yellow); }
+:root[data-theme="light"] .move-points .icon { color: var(--graphite); }
 /* plain branded frame for long-form pages */
 .plain-frame { min-height: 100vh; display: flex; flex-direction: column; }
 .plain-frame header { display: flex; justify-content: space-between; align-items: center; padding: 16px clamp(16px, 4vw, 40px); border-bottom: 1px solid var(--line); }

@@ -42,6 +42,10 @@ export const config = {
     const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
     return str("APP_URL", vercel ? `https://${vercel.replace(/^https?:\/\//, "")}` : "http://localhost:3000").replace(/\/$/, "");
   },
+  /** Where WakeelBoost users are sent now that it is retired (the ARAF platform). */
+  get arafUrl() {
+    return str("ARAF_URL", "https://araf.ng").replace(/\/$/, "");
+  },
   get databaseUrl() {
     return str("DATABASE_URL");
   },
