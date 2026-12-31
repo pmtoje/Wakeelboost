@@ -3,11 +3,13 @@ import { AuthScene } from "@/components/Brand";
 import { safeNext } from "@/lib/paths";
 import { currentTheme } from "../_lib/theme";
 import { ClearSession } from "./ClearSession";
+import { config } from "@/server/config";
 
 export const metadata = { title: "Session ended" };
 
+const idleMinutes = Math.round(config.sessionIdleSeconds / 60);
 const REASONS: Record<string, string> = {
-  IDLE_TIMEOUT: "You were inactive for five minutes, so your session was closed to protect customer information.",
+  IDLE_TIMEOUT: `You were inactive for ${idleMinutes} minutes, so your session was closed to protect customer information.`,
   ABSOLUTE_TIMEOUT: "Your session reached its maximum length.",
   STAFF_SUSPENDED: "Your access has been suspended. Contact the Super Admin.",
   NO_ACTIVE_ROLES: "You no longer have an active role assignment.",

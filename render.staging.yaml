@@ -1,0 +1,91 @@
+# Render Blueprint: STAGING background worker only. The staging web app is on Vercel.
+# In the Render dashboard, create the Blueprint with:
+#   Branch:         staging
+#   Blueprint Path: render.staging.yaml
+# Fill every `sync: false` value in the Render dashboard.
+#
+# Isolation rules:
+#   - Separate Supabase project, bucket, Resend key and Vercel project from production.
+#   - Generate FRESH FIELD_ENCRYPTION_KEY / APP_HMAC_KEY / STORAGE_ENCRYPTION_KEY.
+#   - Never point DATABASE_URL, S3_* or APP_URL at production.
+services:
+  - type: worker
+    name: wakeelboost-worker-staging
+    runtime: node
+    plan: starter
+    region: oregon
+    branch: staging
+    # NODE_ENV=production makes npm skip devDependencies by default; the worker
+    # needs tsx, so install them explicitly (also mirrored in .npmrc).
+    buildCommand: npm ci --include=dev
+    startCommand: npm run worker
+    preDeployCommand: npm run migrate
+    autoDeploy: true
+    envVars:
+      # STAGING ONLY: the worker runs the dev scanner because there is no clamd host.
+      # Switch to APP_ENV=production + SCANNER_DRIVER=clamd once clamd is available.
+      - key: APP_ENV
+        value: development
+      - key: NODE_ENV
+        value: production
+      # Session pooler (port 5432) from Supabase -> Connect.
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      # Separate staging Resend key and sender.
+      - key: MAIL_DRIVER
+        value: resend
+      - key: MAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        value: "true"
+      - key: S3_SERVER_SIDE_ENCRYPTION
+        value: none
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: MAX_UPLOAD_BYTES
+        value: "4194304"
+      # Web uploads use defer and land in quarantine; this worker must clear them.
+      # `dev` is staging-only (EICAR signature only). Replace with clamd when available.
+      - key: SCANNER_DRIVER
+        value: dev
+      # - key: CLAMD_HOST
+      #   sync: false
+      # - key: CLAMD_PORT
+      #   value: "3310"
+      - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      - key: APP_HMAC_KEY
+        sync: false
+      - key: STORAGE_ENCRYPTION_KEY
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      - key: STAFF_EMAIL_DOMAIN
+        value: altbank.ng
+      - key: DIRECTORY_SOURCE
+        value: table
+      - key: WORKER_POLL_MS
+        value: "5000"
+      - key: APR_CALCULATOR
+        value: wakeelboost-pricing@2026.1
+      - key: OFFER_PDF_CONVERTER
+        value: none
+      # Staging never purges blobs; keep evidence around for test and sign-off.
+      - key: RETENTION_PURGE_ENABLED
+        value: "false"

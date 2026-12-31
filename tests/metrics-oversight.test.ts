@@ -4,8 +4,8 @@ import { db } from "@/server/db";
 import { NAIRA } from "@/server/money";
 import { createDraft } from "@/server/domain/workflow";
 import { runCreditCheck } from "@/server/domain/credit-check";
-import { approverMetrics, initiatorMetrics, monthToDate, openQueue, oversightOverview, periodFor, productManagerMetrics } from "@/server/domain/metrics";
-import { facilityLifecycle, requireOversight, setStageTarget } from "@/server/domain/oversight";
+import { approverMetrics, initiatorMetrics, merchantTeamActivity, monthToDate, openQueue, oversightOverview, periodFor, productManagerMetrics } from "@/server/domain/metrics";
+import { facilityLifecycle, requireOversight, oversightScope, setStageTarget } from "@/server/domain/oversight";
 import { act, createSubmittedCase, ctxFor, driveToClosed, driveToOffer } from "@/server/demo/scenario";
 import { audits, resetDb, staffId } from "./helpers";
 import { BVN_ADVERSE } from "./seedfi-stub";
@@ -82,6 +82,30 @@ describe("God's Eye", () => {
     const a = await audits("OVERSIGHT_VIEW");
     expect(a.filter((x) => x.outcome === "SUCCESS").length).toBe(3);
     expect(a.filter((x) => x.outcome === "DENIED").length).toBe(4);
+  });
+
+  it("Merchant Head sees a Merchant-line overview, approved/declined figures and its team members' activity", async () => {
+    const rmId = await createSubmittedCase({ initiator: "RM", amountKobo: NAIRA(1_000_000) });
+    const moId = await createSubmittedCase({ initiator: "MERCHANT_OFFICER", amountKobo: NAIRA(2_000_000) });
+    await act(moId, "ENDORSE", { reason: "Merchant Officer Lead endorsed." });
+    const leadId = await createSubmittedCase({ initiator: "MERCHANT_OFFICER_LEAD", amountKobo: NAIRA(3_000_000) });
+    await act(leadId, "ENDORSE", { reason: "Merchant Head endorsed." });
+    const p = monthToDate(new Date());
+    expect((await oversightOverview(db, p, {})).requested).toBe(3);
+    expect((await oversightOverview(db, p, {}, { merchantOnly: true })).requested).toBe(2);
+    const q = await openQueue(db, {}, new Date(), { merchantOnly: true });
+    expect(q.map((r) => r.application_id)).not.toContain(rmId);
+    const team = await merchantTeamActivity(db, p);
+    const byName = new Map(team.members.map((m) => [m.name, m]));
+    expect(byName.get("Kemi Ajayi")?.approved).toBeGreaterThanOrEqual(1);
+    expect(byName.get("Nnamdi Merchant-Head")?.approved).toBeGreaterThanOrEqual(1);
+    expect(team.recent.length).toBeGreaterThanOrEqual(2);
+    const head = await ctxFor("merchant.head@altbank.ng");
+    expect(await oversightScope(db, head.actor!.staffId)).toEqual({ allowed: true, merchantOnly: true });
+    await requireOversight(head, "overview");
+    await expect(requireOversight(await ctxFor("mo.lead@altbank.ng"), "overview")).rejects.toThrow(/God's Eye is available/);
+    expect((await facilityLifecycle(head, moId)).app.id).toBe(moId);
+    await expect(facilityLifecycle(head, rmId)).rejects.toThrow(/Merchant Officer line/);
   });
 
   it("shows who holds each facility, for how long, and the full lifecycle without granting any action", async () => {

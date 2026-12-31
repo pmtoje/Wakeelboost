@@ -70,6 +70,7 @@ export function UploadPanel({
     xhr.send(fd);
   };
   const busy = phase.kind === "uploading";
+  const pdfOnly = category === "SIGNED_OFFER";
   return (
     <div className="upload" role="group" aria-labelledby={`${id}-t`}>
       <strong id={`${id}-t`} className="small">
@@ -107,8 +108,8 @@ export function UploadPanel({
         )}
       </div>
       <div className="field">
-        <label htmlFor={`${id}-f`}>File (PDF, PNG, JPG, DOCX or XLSX)</label>
-        <input id={`${id}-f`} ref={fileRef} type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" disabled={busy} onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")} />
+        <label htmlFor={`${id}-f`}>File ({pdfOnly ? "PDF only" : "PDF, PNG, JPG, DOCX or XLSX"})</label>
+        <input id={`${id}-f`} ref={fileRef} type="file" accept={pdfOnly ? ".pdf,application/pdf" : ".pdf,.png,.jpg,.jpeg,.docx,.xlsx"} disabled={busy} onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")} />
         <span className="hint">Single-file categories keep earlier versions as superseded.</span>
       </div>
       {phase.kind === "uploading" && (

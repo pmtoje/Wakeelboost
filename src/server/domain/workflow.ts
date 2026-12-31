@@ -868,6 +868,8 @@ async function dispatch(tx: Tx, ctx: Ctx, app: AppRow, task: TaskRow, input: Tas
         await moveTo(tx, ctx, app, "DISBURSEMENT_CORRECTION", chosen, reason ?? undefined);
         return "Sent back to Credit Officer 3 for correction.";
       }
+      // Evidence that the CRMS code was logged, as for every product (Dec 2026).
+      if (!(await currentCleanDocuments(tx, app.id)).some((d) => d.category === "CRMS_EVIDENCE")) throw gate("Upload the evidence that the CRMS code was logged before selecting Okay.");
       if (!input.crmsLogged) throw gate('Toggle "Logged CRMS" before selecting Okay.');
       await recordDecision(tx, ctx, app, task, a, reason);
       await completeTask(tx, ctx, task, a, { crmsLogged: true, attestedAt: ctx.now.toISOString() });

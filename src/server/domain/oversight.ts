@@ -17,10 +17,22 @@ import { liveOfferLetter } from "./offer-letters";
 import { archiveFor } from "./archive";
 
 export const OVERSIGHT_ROLES = ["SUPER_ADMIN", "DIVISIONAL_HEAD", "UNIT_HEAD"] as const;
+export const MERCHANT_TEAM_ROLES = ["MERCHANT_OFFICER", "MERCHANT_OFFICER_LEAD", "MERCHANT_HEAD"] as const;
+
+export interface OversightScope {
+  allowed: boolean;
+  /** Merchant Head: God's Eye is limited to the Merchant Officer line. */
+  merchantOnly: boolean;
+}
+
+export async function oversightScope(q: Db, staffId: string): Promise<OversightScope> {
+  for (const r of OVERSIGHT_ROLES) if (await holdsRole(q, staffId, r)) return { allowed: true, merchantOnly: false };
+  if (await holdsRole(q, staffId, "MERCHANT_HEAD")) return { allowed: true, merchantOnly: true };
+  return { allowed: false, merchantOnly: false };
+}
 
 export async function hasOversight(q: Db, staffId: string): Promise<boolean> {
-  for (const r of OVERSIGHT_ROLES) if (await holdsRole(q, staffId, r)) return true;
-  return false;
+  return (await oversightScope(q, staffId)).allowed;
 }
 
 export async function requireOversight(ctx: Ctx, what: string, applicationId?: string) {
@@ -28,7 +40,7 @@ export async function requireOversight(ctx: Ctx, what: string, applicationId?: s
   if (!actor) throw forbidden();
   if (!(await hasOversight(db, actor.staffId))) {
     await auditOutsideTx(ctx, { action: "OVERSIGHT_VIEW", outcome: "DENIED", applicationId, details: { view: what } });
-    throw forbidden("God's Eye is available to the Super Admin, Divisional Head and Unit Head only.");
+    throw forbidden("God's Eye is available to the Super Admin, Divisional Head, Unit Head and Merchant Head only.");
   }
   await auditOutsideTx(ctx, { action: "OVERSIGHT_VIEW", applicationId, details: { view: what } });
 }
@@ -46,6 +58,8 @@ export async function facilityLifecycle(ctx: Ctx, appId: string) {
   await requireOversight(ctx, "facility", appId);
   const app = (await db.query("SELECT * FROM applications WHERE id = $1", [appId])).rows[0];
   if (!app) throw notFound();
+  const scope = await oversightScope(db, ctx.actor!.staffId);
+  if (scope.merchantOnly && !(MERCHANT_TEAM_ROLES as readonly string[]).includes(app.initiator_role)) throw forbidden("This request is outside the Merchant Officer line.");
   const version = app.current_version_id ? (await db.query("SELECT bvn_last4, data FROM application_versions WHERE id = $1", [app.current_version_id])).rows[0] : null;
   const decisions = (await db.query("SELECT d.*, s.full_name FROM decisions d JOIN staff s ON s.id = d.actor_id WHERE d.application_id = $1 ORDER BY d.seq", [appId])).rows;
   const tasks = (await db.query("SELECT t.*, s.full_name FROM tasks t LEFT JOIN staff s ON s.id = t.assignee_id WHERE t.application_id = $1 ORDER BY t.seq", [appId])).rows;

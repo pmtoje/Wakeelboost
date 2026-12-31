@@ -10,7 +10,7 @@ import { nairaInWords } from "../words";
 import { docxToPdf, renderDocx, type TemplateDocType } from "./offer-docx";
 import { currentSecondSignatory } from "./signatory";
 import { assetCostKobo, type ApplicantType, type DraftData } from "./application-data";
-import { businessEndorserTitle, initiatorTitle } from "./roles";
+import { businessEndorserTitle, initiatorTitle, ROLE_LABELS, type Role } from "./roles";
 
 /**
  * Offer template placeholders. Templates are bank-owned HTML with these tokens:
@@ -273,11 +273,35 @@ export async function buildOfferFiles(tx: Db, app: Record<string, unknown> & { i
   const tin = version.tin_enc ? decryptField(version.tin_enc) : null;
   const dirs = directors.map((d: { full_name: string; bvn_enc: string }) => ({ fullName: d.full_name, bvn: decryptField(d.bvn_enc) }));
   if (tpl.format === "DOCX") {
-    const ppl = (await tx.query("SELECT id, full_name FROM staff WHERE id = ANY($1::uuid[])", [[app.initiator_id, app.endorser_id].filter(Boolean)])).rows;
+    // Use the person and role that actually completed business endorsement. Legacy/migrated requests can have
+    // no stored endorser (or a stale one), which left the Enterprise and Limited letters without a signatory.
+    const endorsement = (
+      await tx.query<{ assignee_role: string | null; actor_id: string | null; actor_name: string | null }>(
+        `SELECT t.assignee_role,
+                coalesce(t.completed_by, d.actor_id, t.assignee_id) AS actor_id,
+                s.full_name AS actor_name
+           FROM tasks t
+           LEFT JOIN LATERAL (
+             SELECT actor_id FROM decisions WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1
+           ) d ON true
+           LEFT JOIN staff s ON s.id = coalesce(t.completed_by, d.actor_id, t.assignee_id)
+          WHERE t.application_id = $1 AND t.stage = 'BUSINESS_ENDORSEMENT' AND t.status = 'COMPLETED'
+          ORDER BY t.completed_at DESC NULLS LAST LIMIT 1`,
+        [app.id],
+      )
+    ).rows[0];
+    const endorserId = endorsement?.actor_id ?? app.endorser_id ?? null;
+    const ppl = (await tx.query("SELECT id, full_name FROM staff WHERE id = ANY($1::uuid[])", [[app.initiator_id, endorserId].filter(Boolean)])).rows;
     const sig = await currentSecondSignatory(tx);
     const nameOf = (id: string | null) => ppl.find((p: { id: string }) => p.id === id)?.full_name ?? "";
-    const endorserRole = businessEndorserTitle(app.initiator_role);
+    const roleTitle = (role: string | null | undefined) => {
+      if (!role) return "";
+      if (role === "ANM_LEAD_NORTH" || role === "ANM_LEAD_SOUTH") return "ANM Lead";
+      return ROLE_LABELS[role as Role] ?? role.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+    };
+    const endorserRole = roleTitle(endorsement?.assignee_role) || businessEndorserTitle(app.initiator_role);
     const initiatorRoleTitle = initiatorTitle(app.initiator_role);
+    const endorserName = nameOf(endorserId) || endorsement?.actor_name || "";
     const { values, loops } = offerDocxValues({
       app,
       data,
@@ -285,7 +309,7 @@ export async function buildOfferFiles(tx: Db, app: Record<string, unknown> & { i
       tin,
       directors: dirs,
       assessment: assessment as unknown as OfferData["assessment"],
-      people: { initiatorName: nameOf(app.initiator_id), initiatorTitle: initiatorRoleTitle, endorserName: nameOf(app.endorser_id), endorserTitle: endorserRole, secondSignatoryName: sig.name, secondSignatoryTitle: sig.title },
+      people: { initiatorName: nameOf(app.initiator_id), initiatorTitle: initiatorRoleTitle, endorserName, endorserTitle: endorserRole, secondSignatoryName: sig.name, secondSignatoryTitle: sig.title },
       now,
       offerIssuedAt: (await tx.query("SELECT issued_at FROM offer_letters WHERE application_id = $1 AND status = 'ISSUED' ORDER BY issued_at DESC LIMIT 1", [app.id])).rows[0]?.issued_at ?? null,
     });

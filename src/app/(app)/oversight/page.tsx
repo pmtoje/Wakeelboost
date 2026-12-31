@@ -6,11 +6,11 @@ import { db } from "@/server/db";
 import { DomainError } from "@/server/errors";
 import { formatKobo, parseNairaToKobo } from "@/server/money";
 import { formatDuration, formatLagos } from "@/server/time";
-import { STAGES, STAGE_LABELS, type Stage } from "@/server/domain/stages";
+import { ACTION_LABELS, STAGES, STAGE_LABELS, type Stage, type TaskAction } from "@/server/domain/stages";
 import { ROLE_LABELS, type Role } from "@/server/domain/roles";
 import { CREDIT_STATUS_LABEL, type CreditCheckStatus } from "@/server/domain/credit-check";
-import { openQueue, oversightOverview, periodFor, stageTargets, type OversightFilters } from "@/server/domain/metrics";
-import { requireOversight } from "@/server/domain/oversight";
+import { merchantTeamActivity, openQueue, oversightOverview, periodFor, stageTargets, type OversightFilters } from "@/server/domain/metrics";
+import { MERCHANT_TEAM_ROLES, oversightScope, requireOversight } from "@/server/domain/oversight";
 import { holdsRole } from "@/server/domain/access";
 import { PageHeader } from "@/components/PageHeader";
 import { BankEndorsement } from "@/components/Brand";
@@ -31,6 +31,8 @@ export default async function GodsEye({ searchParams }: { searchParams: Promise<
   }
   const sp = await searchParams;
   const now = new Date();
+  const scope = await oversightScope(db, session.staffId);
+  const scopeOpts = { merchantOnly: scope.merchantOnly };
   const period = periodFor(sp.period ?? "mtd", now, { from: sp.from, to: sp.to });
   const kobo = (v?: string) => {
     if (!v) return null;
@@ -42,7 +44,7 @@ export default async function GodsEye({ searchParams }: { searchParams: Promise<
   };
   const f: OversightFilters = {
     rm: sp.rm && /^[0-9a-f-]{36}$/.test(sp.rm) ? sp.rm : null,
-    team: ["RM", "ANM", "MERCHANT_OFFICER"].includes(sp.team ?? "") ? sp.team! : null,
+    team: (["RM", "ANM", ...MERCHANT_TEAM_ROLES] as readonly string[]).includes(sp.team ?? "") ? sp.team! : null,
     region: sp.region || null,
     status: ["DRAFT", "IN_PROGRESS", "BOOKED", "CLOSED", "REJECTED"].includes(sp.status ?? "") ? sp.status! : null,
     stage: (STAGES as readonly string[]).includes(sp.stage ?? "") ? sp.stage! : null,
@@ -50,8 +52,9 @@ export default async function GodsEye({ searchParams }: { searchParams: Promise<
     maxKobo: kobo(sp.max),
     credit: sp.credit && sp.credit in CREDIT_STATUS_LABEL ? sp.credit : null,
   };
-  const o = await oversightOverview(db, period, f);
-  const queue = await openQueue(db, f, now);
+  const o = await oversightOverview(db, period, f, scopeOpts);
+  const queue = await openQueue(db, f, now, scopeOpts);
+  const team = scope.merchantOnly ? await merchantTeamActivity(db, period, f) : null;
   const targets = await stageTargets(db);
   const isAdmin = await holdsRole(db, session.staffId, "SUPER_ADMIN");
   const initiators = (await db.query("SELECT DISTINCT s.id, s.full_name FROM applications a JOIN staff s ON s.id = a.initiator_id ORDER BY s.full_name")).rows;
@@ -80,7 +83,11 @@ export default async function GodsEye({ searchParams }: { searchParams: Promise<
       <PageHeader
         eyebrow="Management oversight"
         title="God's Eye"
-        intro={<>Consolidated, read-only view of the WakeelBoost financing lifecycle. Viewing grants no authority to change, approve or disburse; act through the normal workflow where you hold that role.</>}
+        intro={
+          scope.merchantOnly
+            ? <>Merchant line overview: requests treated, approved and declined, with the activity of your team members. Read-only; act through the normal workflow where you hold that role.</>
+            : <>Consolidated, read-only view of the WakeelBoost financing lifecycle. Viewing grants no authority to change, approve or disburse; act through the normal workflow where you hold that role.</>
+        }
         actions={<BankEndorsement height={44} />}
       />
       <form className="filters" method="get" aria-label="Filter oversight">
@@ -107,9 +114,17 @@ export default async function GodsEye({ searchParams }: { searchParams: Promise<
           <label htmlFor="team">Team</label>
           <select id="team" name="team" defaultValue={f.team ?? ""}>
             <option value="">All teams</option>
-            <option value="RM">Relationship Managers</option>
-            <option value="ANM">Agent Network</option>
-            <option value="MERCHANT_OFFICER">Merchant Officers</option>
+            {!scope.merchantOnly && (
+              <>
+                <option value="RM">Relationship Managers</option>
+                <option value="ANM">Agent Network</option>
+              </>
+            )}
+            {MERCHANT_TEAM_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABELS[r as Role]}
+              </option>
+            ))}
           </select>
         </div>
         <div className="field">
@@ -162,6 +177,88 @@ export default async function GodsEye({ searchParams }: { searchParams: Promise<
           <div className="metric"><div className="k">Delayed beyond target</div><div className="v tnum">{anyTargets ? overdue.length : "—"}</div><div className="small muted">{anyTargets ? "Open tasks over their stage target" : "No processing targets set"}</div></div>
         </div>
       </section>
+
+      {team && (
+        <section aria-labelledby="team-h" className="card" style={{ marginBottom: 16 }}>
+          <h2 id="team-h">Merchant team activity <span className="small muted">· {period.label}</span></h2>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            Requests each team member treated (took a decision on), and how many they approved, returned or declined.
+          </p>
+          <div className="table-wrap" style={{ marginBottom: 20 }}>
+            <table className="data responsive">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Role</th>
+                  <th className="tnum">Requests treated</th>
+                  <th className="tnum">Approved</th>
+                  <th className="tnum">Returned</th>
+                  <th className="tnum">Declined</th>
+                  <th className="tnum">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {team.members.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="empty">No Merchant team decisions in this period.</td>
+                  </tr>
+                ) : (
+                  team.members.map((m) => (
+                    <tr key={m.id}>
+                      <td data-label="Member">
+                        {m.name}
+                        <div className="small muted">{m.email}</div>
+                      </td>
+                      <td data-label="Role" className="small">{m.role.split(", ").map((r) => ROLE_LABELS[r as Role] ?? r.replace(/_/g, " ")).join(", ")}</td>
+                      <td data-label="Requests treated" className="tnum">{m.treated}</td>
+                      <td data-label="Approved" className="tnum">{m.approved}</td>
+                      <td data-label="Returned" className="tnum">{m.returned}</td>
+                      <td data-label="Declined" className="tnum">{m.declined}</td>
+                      <td data-label="Actions" className="tnum">{m.actions}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <h3>Recent team activity</h3>
+          {team.recent.length === 0 ? (
+            <p className="small muted">No team activity in this period.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data responsive">
+                <thead>
+                  <tr>
+                    <th>Request</th>
+                    <th>Customer</th>
+                    <th>Member</th>
+                    <th>Action</th>
+                    <th>Stage</th>
+                    <th>When</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {team.recent.map((r) => (
+                    <tr key={r.decision_id}>
+                      <td data-label="Request"><Link className="mono" href={`/requests/${r.application_id}`}>{r.ref}</Link></td>
+                      <td data-label="Customer">{r.customer_name ?? "—"}</td>
+                      <td data-label="Member">{r.actor_name}</td>
+                      <td data-label="Action">
+                        <span className={`badge ${r.action === "REJECT" || r.action === "DECLINE" ? "badge-red" : ["APPROVE", "PROCEED", "ENDORSE"].includes(r.action) ? "badge-green" : "badge-warn"}`}>
+                          {ACTION_LABELS[r.action as TaskAction] ?? r.action.replace(/_/g, " ").toLowerCase()}
+                        </span>
+                        {r.reason && <div className="small muted">{r.reason}</div>}
+                      </td>
+                      <td data-label="Stage" className="small">{STAGE_LABELS[r.stage as Stage] ?? r.stage}</td>
+                      <td data-label="When" className="small muted">{formatLagos(r.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="bn-h" className="card" style={{ marginBottom: 16 }}>
         <h2 id="bn-h">Bottlenecks by stage</h2>

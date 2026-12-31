@@ -102,11 +102,18 @@ export async function appRow(appId: string) {
 }
 
 /** Act on the current open task as its assignee. */
-export async function act(appId: string, action: TaskActionInput["action"], extra: Partial<TaskActionInput> = {}, now = new Date()) {
+export async function act(appId: string, action: TaskActionInput["action"], extra: Partial<TaskActionInput> & { withEvidence?: boolean } = {}, now = new Date()) {
   const t = await openTaskOf(appId);
   if (!t?.email) throw new Error(`No assignee for open task on ${appId} (${t?.stage})`);
+  // Evidence that the CRMS code was logged (required for every product before disbursement).
+  if (t.stage === "DISBURSEMENT_CHECK" && action === "OKAY" && extra.withEvidence !== false) {
+    const has = (await db.query("SELECT 1 FROM documents WHERE application_id = $1 AND category = 'CRMS_EVIDENCE' AND scan_status = 'CLEAN' AND superseded_at IS NULL", [appId])).rowCount;
+    if (!has) await uploadDocument(await ctxFor(t.email, now), { applicationId: appId, category: "CRMS_EVIDENCE", filename: "crms-log.pdf", data: makePdf("CRMS code logged (synthetic)") });
+  }
   const ctx = await ctxFor(t.email, now);
-  return performTaskAction(ctx, { taskId: t.id, action, idempotencyKey: randomUUID(), ...extra });
+  const { withEvidence: _we, ...input } = extra;
+  void _we;
+  return performTaskAction(ctx, { taskId: t.id, action, idempotencyKey: randomUUID(), ...input });
 }
 
 export async function createSubmittedCase(opts: {

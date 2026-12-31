@@ -1043,6 +1043,24 @@ async function ActionPanel({ c, task, data, doneHref }: { c: Case; task: NonNull
     }
     case "DISBURSEMENT_CHECK":
       body.push(<p key="t" className="small muted" style={{ margin: 0 }}>Check the full pack in Documents. Okay sends the request to Disbursement Officer 2. Send for Correction returns it directly to Credit Officer 3.</p>);
+      body.push(
+        <ul key="cl" className="checklist">
+          <Check ok={has("CRMS_EVIDENCE")}>CRMS evidence uploaded</Check>
+        </ul>,
+      );
+      if (!has("CRMS_EVIDENCE"))
+        body.push(
+          <UploadPanel
+            key="crms"
+            compact
+            applicationId={app.id}
+            title="Upload CRMS evidence (required before Okay)"
+            categories={[
+              { code: "CRMS_EVIDENCE", label: CATEGORY_LABEL.CRMS_EVIDENCE },
+              { code: "SUPPORTING", label: CATEGORY_LABEL.SUPPORTING },
+            ]}
+          />,
+        );
       body.push(<CrmsOkay key="o" hidden={hidden} doneHref={doneHref} />);
       break;
     case "DISBURSEMENT_CORRECTION":

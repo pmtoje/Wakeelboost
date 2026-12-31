@@ -9,6 +9,8 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 
 const env = { ...process.env };
 // Proxy settings may live in .env rather than the environment (Next.js loads .env later, too late here).
@@ -35,6 +37,68 @@ if (!cmd) {
   console.error("Usage: node scripts/with-proxy.mjs <command> [args...]");
   process.exit(2);
 }
-const child = spawn(cmd, args, { stdio: "inherit", env, shell: process.platform === "win32" });
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
-child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+
+const isWindows = process.platform === "win32";
+
+/** Prefer the project's own bin shim over whatever PATH happens to contain. */
+function localBin(name) {
+  const dir = path.resolve("node_modules", ".bin");
+  for (const file of isWindows ? [`${name}.cmd`, `${name}.exe`, name] : [name]) {
+    const full = path.join(dir, file);
+    if (existsSync(full)) return full;
+  }
+  return null;
+}
+
+/** Some installs skip bin shims; run the package entry with node instead. */
+function nodeEntry(name) {
+  try {
+    const require = createRequire(import.meta.url);
+    const pkgPath = require.resolve(`${name}/package.json`);
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.[name];
+    return bin ? path.resolve(path.dirname(pkgPath), bin) : null;
+  } catch {
+    return null;
+  }
+}
+
+let child;
+function start(command, commandArgs, useShell) {
+  const proc = spawn(command, commandArgs, { stdio: "inherit", env, shell: useShell });
+  child = proc;
+  proc.on("error", (err) => {
+    if (proc !== child) return;
+    if (err.code === "ENOENT" && command === cmd && !/[\\/]/.test(command)) {
+      const entry = nodeEntry(cmd);
+      if (entry) {
+        start(process.execPath, [entry, ...args], false);
+        return;
+      }
+      console.error(
+        `[with-proxy] Cannot find "${cmd}". It is not installed; production installs skip devDependencies. Build with "npm ci --include=dev" or move "${cmd}" to dependencies.`,
+      );
+    } else {
+      console.error(`[with-proxy] Failed to start "${command}":`, err);
+    }
+    process.exit(127);
+  });
+  proc.on("exit", (code, signal) => {
+    if (proc !== child) return;
+    process.exit(code ?? (signal ? 1 : 0));
+  });
+}
+
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child?.kill(sig));
+
+// Prefer running the package's JS entry with node: it avoids Windows .cmd
+// quoting problems (project paths often contain spaces) and broken bin links.
+const entry = nodeEntry(cmd);
+const resolved = /[\\/]/.test(cmd) ? cmd : (localBin(cmd) ?? cmd);
+if (entry) {
+  start(process.execPath, [entry, ...args], false);
+} else if (isWindows && /\.(cmd|bat)$/i.test(resolved) && /\s/.test(resolved)) {
+  start(`"${resolved}"`, args, true);
+} else {
+  start(resolved, args, isWindows && /\.(cmd|bat)$/i.test(resolved));
+}

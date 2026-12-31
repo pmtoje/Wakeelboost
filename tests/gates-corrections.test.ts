@@ -87,6 +87,7 @@ describe("offer pack, CO3 and CRMS gates", () => {
     const co3 = await ctxFor("co3@altbank.ng");
     await uploadDocument(co3, { applicationId: id, category: "INSURANCE_EVIDENCE", filename: "ins.pdf", data: makePdf("ins") });
     await act(id, "FORWARD");
+    await expect(act(id, "OKAY", { crmsLogged: true, withEvidence: false })).rejects.toThrow(/CRMS code was logged/);
     await expect(act(id, "OKAY")).rejects.toThrow(/Logged CRMS/);
     // DO1 sends for correction -> directly back to CO3 -> resubmits to the same DO1
     await expect(act(id, "SEND_FOR_CORRECTION")).rejects.toThrow(/reason is required/);

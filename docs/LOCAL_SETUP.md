@@ -58,7 +58,7 @@ in the terminal. Next time, start Docker Desktop, open the terminal in the folde
 2. Check that email inbox for the 6-digit code. Codes are sent through Resend.
 3. Enter the code, choose the workspace, and click **Continue**.
 
-Sessions end after 5 minutes without activity; just sign in again.
+Sessions end after 15 minutes without activity; just sign in again.
 
 | Email | What you can do |
 |---|---|

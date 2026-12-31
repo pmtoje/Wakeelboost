@@ -62,7 +62,7 @@ export const config = {
     return keyList("STORAGE_ENCRYPTION_KEYS_PREVIOUS");
   },
   get sessionIdleSeconds() {
-    return int("SESSION_IDLE_SECONDS", 300);
+    return int("SESSION_IDLE_SECONDS", 900);
   },
   get sessionAbsoluteHours() {
     return int("SESSION_ABSOLUTE_HOURS", 12);

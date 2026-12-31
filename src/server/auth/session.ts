@@ -50,7 +50,7 @@ export async function createSession(tx: Tx, ctx: Ctx, staffId: string, preferred
 }
 
 /**
- * Validate a session server-side. The five-minute inactivity timeout applies to every user.
+ * Validate a session server-side. The 15-minute inactivity timeout applies to every user.
  * `touch` is true only for user-initiated requests; background polling passes false so it never
  * extends the session. An idle session is revoked (and audited) on first observation.
  */

@@ -108,6 +108,7 @@ describe("automatic Murabaha offer letters", () => {
     await processDueOfferLetters();
     for (const c of ["KYC", "PRE_DISBURSEMENT", "GSI_FORM", "INSURANCE_SIGNED"]) await uploadDocument(rm, { applicationId: id, category: c, filename: `${c}.pdf`, data: makePdf(c) });
     await expect(act(id, "SUBMIT_PACK")).rejects.toThrow(/customer-signed offer letter/);
+    await expect(uploadDocument(rm, { applicationId: id, category: "SIGNED_OFFER", filename: "signed.docx", data: readFileSync("templates/offers/murabaha-individual.docx") })).rejects.toThrow(/PDF/);
     const signed = await uploadDocument(rm, { applicationId: id, category: "SIGNED_OFFER", filename: "s.pdf", data: makePdf("signed") });
     const l = (await liveOfferLetter(db, id))!;
     expect(l).toMatchObject({ acceptance_status: "SIGNED", signed_document_id: signed.id });

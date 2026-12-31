@@ -83,18 +83,18 @@ describe("OTP sign-in", () => {
   });
 });
 
-describe("five-minute inactivity timeout (every role)", () => {
+describe("15-minute inactivity timeout (every role)", () => {
   it.each(["superadmin@altbank.ng", "rm.ade@altbank.ng", "co3@altbank.ng", "do2@altbank.ng", "reports@altbank.ng", "legal.officer@altbank.ng"])(
-    "%s expires after 5 idle minutes and needs a fresh OTP",
+    "%s expires after 15 idle minutes and needs a fresh OTP",
     async (email) => {
       const t0 = new Date("2026-05-04T09:00:00Z");
       const login = await signIn(email, t0);
       const at = (s: number) => ctxAt(new Date(t0.getTime() + s * 1000));
-      expect((await lookupSession(login.token, at(299), { touch: false })).status).toBe("ok");
-      const r = await lookupSession(login.token, at(300), { touch: true });
+      expect((await lookupSession(login.token, at(899), { touch: false })).status).toBe("ok");
+      const r = await lookupSession(login.token, at(900), { touch: true });
       expect(r).toEqual({ status: "expired", reason: "IDLE_TIMEOUT" });
       // stays expired even if the user comes back
-      expect((await lookupSession(login.token, at(301), { touch: true })).status).toBe("expired");
+      expect((await lookupSession(login.token, at(901), { touch: true })).status).toBe("expired");
       const timeout = await audits("SESSION_TIMEOUT");
       expect(timeout).toHaveLength(1);
     },
@@ -104,11 +104,11 @@ describe("five-minute inactivity timeout (every role)", () => {
     const t0 = new Date("2026-05-04T09:00:00Z");
     const login = await signIn("co1@altbank.ng", t0);
     const at = (s: number) => ctxAt(new Date(t0.getTime() + s * 1000));
-    expect((await lookupSession(login.token, at(200), { touch: true })).status).toBe("ok"); // user click
-    // polling at 400s and 480s (no touch) must not extend
-    expect((await lookupSession(login.token, at(400), { touch: false })).status).toBe("ok");
-    expect((await lookupSession(login.token, at(480), { touch: false })).status).toBe("ok");
-    expect((await lookupSession(login.token, at(500), { touch: false })).status).toBe("expired");
+    expect((await lookupSession(login.token, at(800), { touch: true })).status).toBe("ok"); // user click
+    // polling at 1000s and 1080s (no touch) must not extend
+    expect((await lookupSession(login.token, at(1000), { touch: false })).status).toBe("ok");
+    expect((await lookupSession(login.token, at(1080), { touch: false })).status).toBe("ok");
+    expect((await lookupSession(login.token, at(1700), { touch: false })).status).toBe("expired");
   });
 
   it("workspace switching preserves identity in audit history", async () => {
